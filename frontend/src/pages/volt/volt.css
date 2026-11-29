@@ -431,7 +431,9 @@ html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 .v-applybar { background: rgba(15, 15, 24, .78); }
 
 /* Fiber overview: full-bleed sections */
-.vf { width: 100vw; margin-left: calc(50% - 50vw); }
+/* The Fiber overview owns its full-width shell; inner sections stay centered. */
+.volt > .v-wrap--fiber { max-width: none; padding: 0; min-width: 0; }
+.v-opp.vf { width: 100%; max-width: none; margin: 0; overflow-x: clip; }
 .vf .v-wrap { padding: 0 21px; }
 .vf-hero { position: relative; isolation: isolate; color: #fff; min-height: 640px; display: flex; align-items: center; overflow: hidden;
   background: linear-gradient(95deg, rgba(9, 10, 18, .95) 3%, rgba(15, 14, 24, .78) 46%, rgba(40, 10, 30, .4) 100%),
