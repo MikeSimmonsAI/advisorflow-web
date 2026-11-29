@@ -176,11 +176,11 @@ function FiberOnboardingCard({ app, me, reload }) {
   const fo = app.fiber_onboarding
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  if (!fo || !fo.available) return null
+  if (!fo) return null
   async function go() {
     setBusy(true); setErr('')
     try {
-      const r = await volt.fiberOnboardingClick(app.id)   // recorded on the server first
+      const r = await volt.fiberSalesClick()   // recorded on the server first
       window.location.assign(r.url)
     } catch (e) { setErr(e.message || 'Could not open Fiber Sales onboarding. Please try again.'); setBusy(false) }
   }
@@ -188,10 +188,10 @@ function FiberOnboardingCard({ app, me, reload }) {
   return (
     <section className="v-panel" aria-labelledby="v-fo-h" data-fiber-onboarding>
       <h3 id="v-fo-h">Your VOLT account is ready.</h3>
-      <p><b>Next step: Complete your Fiber Sales onboarding.</b></p>
-      <p className="v-muted v-small">VOLT recruits and connects you with opportunities. Fiber Sales runs its own onboarding on its own website, so you will leave VOLT when you continue. You can come back here any time to use the link again. You don't need to apply to VOLT again.</p>
+      <p><b>Continue to Fiber Sales to apply.</b></p>
+      <p className="v-muted v-small">VOLT recruits and connects you with opportunities. Fiber Sales runs its own onboarding on its own website, so you will leave VOLT when you continue. You can come back here any time to use the link again.</p>
       <button type="button" className="v-btn v-btn--red" onClick={go} disabled={busy} data-fiber-continue>
-        {busy ? 'Opening Fiber Sales…' : 'Continue to Fiber Sales Onboarding'}
+        {busy ? 'Opening Fiber Sales…' : 'Continue to Fiber Sales'}
       </button>
       {err && <div className="v-alert v-alert--err" role="alert">{err}</div>}
       <dl className="v-small" style={{ marginTop: 14 }}>
@@ -203,6 +203,36 @@ function FiberOnboardingCard({ app, me, reload }) {
       </dl>
       <p className="v-small v-muted">Opening the link does not complete onboarding. VOLT confirms completion by hand after checking with Fiber Sales.</p>
     </section>
+  )
+}
+
+// Fiber D2D: VOLT is only the account. No application, no draft, no progress
+// timeline, no remaining items, no Zoom or document step: just the tracked link.
+function FiberHome({ me, app, apps, reload, select, notApplied }) {
+  return (
+    <div className="v-page v-ma" data-my-application={app.id} data-fiber-home>
+      <div className="v-ma-top">
+        <h1 className="v-ma-title">Hi {me.profile.first_name}. Your VOLT account is ready.</h1>
+        {apps.length > 1 && (
+          <label className="v-ma-switch" htmlFor="v-app-switch">Your opportunities
+            <select id="v-app-switch" value={app.id} onChange={(e) => select(e.target.value)} data-app-switch>
+              {apps.map((x) => <option key={x.id} value={x.id}>{x.project?.name}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="v-grid2 v-ma-grid">
+        <FiberOnboardingCard app={app} me={me} reload={reload} />
+      </div>
+      {notApplied.length > 0 && (
+        <section className="v-panel">
+          <h3>Other opportunities</h3>
+          {notApplied.map((x) => (
+            <div key={x.key} className="v-doc"><span>{x.name}</span><Link className="v-btn v-btn--line v-btn--sm" to={`/volt/apply/${x.key}`}>Apply →</Link></div>
+          ))}
+        </section>
+      )}
+    </div>
   )
 }
 
@@ -232,7 +262,7 @@ export default function MyApplication({ me, reload, portal }) {
   const apps = useMemo(() => me?.applications || [], [me])
   const wanted = new URLSearchParams(loc.search).get('application')
   const fallback = useMemo(() => {
-    const act = apps.find((a) => a.next_action?.kind === 'applicant')
+    const act = apps.find((a) => a.next_action?.kind === 'applicant' && a.project?.key !== 'fiber')
     return (act || apps[apps.length - 1] || {}).id
   }, [apps])
   const selectedId = apps.some((a) => a.id === wanted) ? wanted : fallback
@@ -241,6 +271,7 @@ export default function MyApplication({ me, reload, portal }) {
   const [toast, setToast] = useState('')
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 5000); return () => clearTimeout(t) }, [toast])
   if (!me?.has_profile) return <Navigate to="/volt#projects" replace />
+  if (a && a.project?.key === 'fiber') return <FiberHome me={me} app={a} apps={apps} reload={reload} select={(id) => navigate(`/volt/me?application=${encodeURIComponent(id)}`, { replace: true })} notApplied={(portal?.open_projects || []).filter((x) => !apps.some((y) => y.project?.key === x.key))} />
   if (!a) return <div className="v-page"><p className="v-muted">No applications yet. <Link to="/volt#projects">See open opportunities</Link></p></div>
   const select = (id) => navigate(`/volt/me?application=${encodeURIComponent(id)}`, { replace: true })
   const session = (me.sessions || []).find((s) => s.application_id === a.id && s.status !== 'canceled')
@@ -289,7 +320,6 @@ export default function MyApplication({ me, reload, portal }) {
             {nextButton(a, () => setPicker(true))}
           </div>
         </section>
-        <FiberOnboardingCard app={a} me={me} reload={reload} />
         <ZoomCard app={a} session={session} onPick={() => setPicker(true)}
                   onChanged={async (msg) => { await reload(); setToast(msg) }} />
         {canceled.length > 0 && (
