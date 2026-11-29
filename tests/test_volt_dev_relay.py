@@ -54,6 +54,8 @@ def dev(volt, monkeypatch):
     monkeypatch.setenv("VOLT_DEV_NOTIFY", "mike+volt-test@example.com,dee+volt-test@example.com")
     # The automatic release policy has its own tests below; here every release is a person's.
     monkeypatch.setenv("VOLT_DEV_AUTO_RELEASE", "off")
+    # Automatic retry has its own tests (test_volt_dev_auto_retry.py); here a person retries.
+    monkeypatch.setenv("VOLT_DEV_AUTO_RETRY_MAX", "1")
     return dict(volt, collab=collab)
 
 

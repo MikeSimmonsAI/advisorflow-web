@@ -188,6 +188,10 @@ def cmd_next():
             if action == "revert":
                 sh("git", "revert", "--no-edit", job["revert_sha"])
             request = "%s\n\n%s\n" % (job["title"], job["request"]) + save_attachments(job)
+            if job.get("previous_failure"):
+                request += ("\n\nTHIS IS ATTEMPT %s. THE PREVIOUS ATTEMPT FAILED:\n%s\n\nYou start again from main. "
+                            "Fix the cause above while making the requested change.\n"
+                            % (job.get("attempt"), job["previous_failure"][:3500]))
             with open(os.path.join(TMP, "volt-dev-request.md"), "w") as f:
                 f.write(request)
         except Exception as e:  # noqa: BLE001

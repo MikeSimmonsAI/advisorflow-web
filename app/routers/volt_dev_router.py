@@ -414,6 +414,10 @@ def runner_report(job_id: str, body: Dict[str, Any] = Body(...), db: Session = D
                   authorization: str = Header(default="")):
     claims = _claims(db, authorization)
     job, status = R.runner_report(db, claims, job_id, body)
+    # A failed attempt is retried by itself (up to the limit); people hear
+    # about a failure only when no automatic retry follows.
+    if status in ("failed", "tests_failed") and R.auto_retry(db, job):
+        status = None
     rows = R.notify(db, job, status) if status else []
     if status == "deployed" and job.revert_of is None:
         pass
