@@ -251,7 +251,7 @@ function ReviewQueue({ orgId, ops }) {
           <tbody>
             {list?.items.length === 0 && <tr><td colSpan="9" className="v-muted">No matching applications.</td></tr>}
             {list?.items.map((r) => (
-              <tr key={r.application_id}>
+              <tr key={r.rep_serial}>
                 <td><b>{r.applicant}</b><br /><span className="v-mono">{r.rep_code}</span>{r.is_test && <> <span className="v-tag v-tag--line">Test</span></>}{r.archived && <> <span className="v-tag v-tag--line">Archived</span></>}</td>
                 <td>{r.project}<br /><span className="v-small v-muted">{r.reference}</span></td>
                 <td><span className="v-tag">{r.status_label}</span>
@@ -478,7 +478,7 @@ function FiberOnboarding({ orgId }) {
   async function save(verified) {
     setBusy(true); setErr('')
     try {
-      await api.post(`/volt/ops/${orgId}/fiber-onboarding/${edit.application_id}/verification`, { verified, note })
+      await api.post(`/volt/ops/${orgId}/fiber-onboarding/rep/${edit.rep_serial}/verification`, { verified, note })
       setEdit(null); setNote(''); await load()
     } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
@@ -492,11 +492,11 @@ function FiberOnboarding({ orgId }) {
       <div className="v-filters"><label>Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email, phone, city" /></label></div>
       <div className="v-panel v-scroll">
         <table className="v-table" data-table="fiber-onboarding">
-          <thead><tr><th>Applicant</th><th>Email</th><th>Phone</th><th>City, state</th><th>Applied</th><th>Clicks</th><th>First click</th><th>Last click</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Applicant</th><th>Email</th><th>Phone</th><th>City, state</th><th>Account created</th><th>Clicks</th><th>First click</th><th>Last click</th><th>Status</th><th /></tr></thead>
           <tbody>
-            {data?.rows.length === 0 && <tr><td colSpan="10" className="v-muted">No Fiber D2D Sales applicants yet.</td></tr>}
+            {data?.rows.length === 0 && <tr><td colSpan="10" className="v-muted">No one has opened the Fiber Sales link yet.</td></tr>}
             {data?.rows.map((r) => (
-              <tr key={r.application_id}>
+              <tr key={r.rep_serial}>
                 <td><b>{r.name}</b> <span className="v-small v-muted">{r.applicant_id}</span>{r.is_test && <> <span className="v-tag v-tag--line">Test</span></>}</td>
                 <td>{r.email}</td><td>{r.phone || '—'}</td><td>{[r.city, r.state].filter(Boolean).join(', ') || '—'}</td>
                 <td>{fmtDate(r.applied_at)}</td><td data-fo-clicks>{r.click_count}</td>

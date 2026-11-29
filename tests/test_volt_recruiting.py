@@ -85,8 +85,22 @@ def volt(db_session, client):
     def project(key):
         return db.query(VoltProject).filter(VoltProject.organization_id == org.id, VoltProject.key == key).one()
 
-    return dict(db=db, c=c, org=org, god=god, staff=staff, viewer=viewer, outsider=outsider, other=other,
-                other_staff=other_staff, register=register, project=project)
+    # DEV-11: Fiber is account-only in production. Most tests below drive the
+    # DEV-9-era Fiber application wizard, which still exists for legacy rows, so
+    # the fixture lets them create such rows; account-only tests call
+    # volt["account_only"](True) to get the real behaviour.
+    from app.services.volt import core as _core
+    real = _core.is_account_only
+    _core.is_account_only = lambda p: False
+
+    def account_only(on=True):
+        _core.is_account_only = real if on else (lambda p: False)
+
+    try:
+        yield dict(db=db, c=c, org=org, god=god, staff=staff, viewer=viewer, outsider=outsider, other=other,
+                   other_staff=other_staff, register=register, project=project, account_only=account_only)
+    finally:
+        _core.is_account_only = real
 
 
 def _upload(c, tok, app_id, key=None, data=PDF, name="experience.pdf"):

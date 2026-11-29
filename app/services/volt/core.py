@@ -164,6 +164,12 @@ def _open_project(db: Session, prog: VoltProgram, key: str) -> VoltProject:
     return p
 
 
+def is_account_only(project: VoltProject) -> bool:
+    """Fiber D2D Sales: a VOLT account is the only VOLT requirement. The one
+    application is Fiber Sales' own external form (see fiber_onboarding)."""
+    return project.key == "fiber"
+
+
 def register(db: Session, prog: VoltProgram, body: Dict[str, Any]):
     """New person: account + profile + serial + first application (draft)."""
     from app.services.auth_service import hash_password
@@ -188,7 +194,8 @@ def register(db: Session, prog: VoltProgram, body: Dict[str, Any]):
             "message": "This email already has an account. Sign in to continue, or reset your password.",
             "code": "account_exists", "fields": {"email": "This email already has an account."}})
     rep = _new_rep(db, prog, user, data, referrer)
-    app = _new_application(db, prog, rep, project, referrer, body.get("referral_source"))
+    # Fiber D2D Sales has no VOLT application: the account is all it takes.
+    app = None if is_account_only(project) else _new_application(db, prog, rep, project, referrer, body.get("referral_source"))
     C.audit(db, prog.organization_id, user, "rep", rep.serial, "registered",
             field="original_recruiter", new=referrer.serial if referrer else None)
     return user, rep, app
@@ -218,7 +225,7 @@ def create_profile_for_user(db: Session, prog: VoltProgram, user: User, body: Di
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="You already have a VOLT profile.")
-    app = _new_application(db, prog, rep, project, referrer, body.get("referral_source"))
+    app = None if is_account_only(project) else _new_application(db, prog, rep, project, referrer, body.get("referral_source"))
     C.audit(db, prog.organization_id, user, "rep", rep.serial, "registered",
             field="original_recruiter", new=referrer.serial if referrer else None)
     return rep, app
@@ -263,6 +270,10 @@ def start_application(db: Session, prog: VoltProgram, rep: VoltRep, body: Dict[s
     existing = _existing(db, rep, project)
     if existing is not None:
         return existing
+    if is_account_only(project):
+        raise HTTPException(status_code=409, detail={
+            "message": "Fiber D2D Sales needs no VOLT application. Use the Fiber Sales onboarding link on your dashboard.",
+            "code": "no_application_needed"})
     if project.status != "open":
         raise HTTPException(status_code=409, detail={"message": "Recruiting is closed for %s." % project.name,
                                                      "code": "recruiting_closed"})
