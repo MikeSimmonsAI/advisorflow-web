@@ -172,6 +172,40 @@ function ZoomCard({ app, session, onPick, onChanged }) {
   )
 }
 
+function FiberOnboardingCard({ app, me, reload }) {
+  const fo = app.fiber_onboarding
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!fo || !fo.available) return null
+  async function go() {
+    setBusy(true); setErr('')
+    try {
+      const r = await volt.fiberOnboardingClick(app.id)   // recorded on the server first
+      window.location.assign(r.url)
+    } catch (e) { setErr(e.message || 'Could not open Fiber Sales onboarding. Please try again.'); setBusy(false) }
+  }
+  const confirmed = fo.status === 'confirmed'
+  return (
+    <section className="v-panel" aria-labelledby="v-fo-h" data-fiber-onboarding>
+      <h3 id="v-fo-h">Your VOLT application is saved.</h3>
+      <p><b>Next step: Complete your Fiber Sales onboarding.</b></p>
+      <p className="v-muted v-small">VOLT recruits and connects you with opportunities. Fiber Sales runs its own onboarding on its own website, so you will leave VOLT when you continue. You can come back here any time to use the link again. You don't need to apply to VOLT again.</p>
+      <button type="button" className="v-btn v-btn--red" onClick={go} disabled={busy} data-fiber-continue>
+        {busy ? 'Opening Fiber Sales…' : 'Continue to Fiber Sales Onboarding'}
+      </button>
+      {err && <div className="v-alert v-alert--err" role="alert">{err}</div>}
+      <dl className="v-small" style={{ marginTop: 14 }}>
+        <dt><b>VOLT account</b></dt><dd>{me?.account?.full_name || ''} {me?.profile ? `· ${me.profile.email || ''}` : ''}</dd>
+        <dt><b>Onboarding link</b></dt>
+        <dd data-fo-clicked>{fo.link_clicked ? `Opened${fo.last_click_at ? ` (last ${fmtDate(fo.last_click_at)})` : ''}` : 'Not opened yet'}</dd>
+        <dt><b>Onboarding status</b></dt>
+        <dd data-fo-status>{confirmed ? `Confirmed by VOLT${fo.verified_at ? ` on ${fmtDate(fo.verified_at)}` : ''}` : 'Not confirmed yet'}</dd>
+      </dl>
+      <p className="v-small v-muted">Opening the link does not complete onboarding. VOLT confirms completion by hand after checking with Fiber Sales.</p>
+    </section>
+  )
+}
+
 function Remaining({ items }) {
   const [open, setOpen] = useState(false)
   return (
@@ -255,6 +289,7 @@ export default function MyApplication({ me, reload, portal }) {
             {nextButton(a, () => setPicker(true))}
           </div>
         </section>
+        <FiberOnboardingCard app={a} me={me} reload={reload} />
         <ZoomCard app={a} session={session} onPick={() => setPicker(true)}
                   onChanged={async (msg) => { await reload(); setToast(msg) }} />
         {canceled.length > 0 && (

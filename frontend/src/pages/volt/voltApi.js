@@ -92,6 +92,7 @@ export const volt = {
   submit: (id) => call(rep(`/applications/${id}/submit`), { method: 'POST', body: {} }),
   upload: (form) => call(rep('/documents'), { method: 'POST', form }),
   file: (id) => call(rep(`/documents/${id}/file`), { blob: true }),
+  fiberOnboardingClick: (id) => call(rep(`/applications/${id}/fiber-onboarding/click`), { method: 'POST', body: {} }),
   zoomTimes: (id) => call(rep(`/applications/${id}/zoom-times`)),
   bookZoom: (id, sessionId) => call(rep(`/applications/${id}/zoom-booking`), { method: 'POST', body: { session_id: sessionId } }),
   cancelZoom: (id) => call(rep(`/applications/${id}/zoom-booking/cancel`), { method: 'POST', body: {} }),
