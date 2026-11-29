@@ -196,6 +196,40 @@ def merge(job):
     output(action="none")
 
 
+def claude_failure_reason():
+    """What Claude's step itself reported, from the action's execution log -
+    so a refused login or a used-up plan says so instead of a generic line.
+    Never returns anything that looks like a credential."""
+    import re
+    path = os.path.join(os.environ.get("RUNNER_TEMP", "/home/runner/work/_temp"), "claude-execution-output.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:  # noqa: BLE001 - no log means we simply can't say more
+        return ""
+    items = data if isinstance(data, list) else [data]
+    result = next((x for x in reversed(items) if isinstance(x, dict) and x.get("type") == "result"), None)
+    texts = []
+    for x in items:
+        if not isinstance(x, dict):
+            continue
+        for k in ("result", "error", "message"):
+            v = x.get(k)
+            if isinstance(v, str) and v.strip() and v.strip() != "Claude Code initialized":
+                texts.append(v.strip())
+        for e in (x.get("errors") or []) if isinstance(x.get("errors"), list) else []:
+            if isinstance(e, str):
+                texts.append(e)
+    msg = " ".join(texts)[-300:]
+    msg = re.sub(r"sk-ant-[A-Za-z0-9_\-]+", "[hidden]", msg)
+    if result and result.get("is_error") and not result.get("total_cost_usd") and (result.get("duration_ms") or 0) < 30000:
+        why = ("Anthropic refused the request before any work started - the Claude login saved for this pipeline "
+               "(CLAUDE_CODE_OAUTH_TOKEN) is expired, signed out or out of plan usage. Renew it with "
+               "'claude setup-token' and save it as that GitHub secret, then retry.")
+        return why + ((" Anthropic said: " + msg) if msg else "")
+    return ("Claude reported: " + msg) if msg else ""
+
+
 def cmd_finish(claude_outcome):
     with open(STATE) as f:
         job = json.load(f)
@@ -209,8 +243,9 @@ def cmd_finish(claude_outcome):
             run = "%s/%s/actions/runs/%s" % (os.environ.get("GITHUB_SERVER_URL", "https://github.com"), REPO,
                                              os.environ.get("GITHUB_RUN_ID", ""))
             if claude_outcome == "failure":
-                detail = ("Claude's step failed before making a change (credential, usage limit or timeout). "
-                          "Run log: %s" % run)
+                why = claude_failure_reason()
+                detail = ("Claude's step failed before making a change. %s Run log: %s"
+                          % (why or "(credential, usage limit or timeout)", run))
             else:
                 detail = "Claude finished without changing any files (%s). Add detail and retry." % claude_outcome
             report(jid, status="failed", detail=detail)
