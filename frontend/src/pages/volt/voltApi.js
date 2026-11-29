@@ -95,6 +95,7 @@ export const volt = {
   zoomTimes: (id) => call(rep(`/applications/${id}/zoom-times`)),
   bookZoom: (id, sessionId) => call(rep(`/applications/${id}/zoom-booking`), { method: 'POST', body: { session_id: sessionId } }),
   cancelZoom: (id) => call(rep(`/applications/${id}/zoom-booking/cancel`), { method: 'POST', body: {} }),
+  continueOnboarding: (id) => call(rep(`/applications/${id}/onboarding/continue`), { method: 'POST', body: {} }),
   logout: () => call('/auth/logout', { method: 'POST', body: {} }).catch(() => null),
 }
 
@@ -104,6 +105,7 @@ export function uploadKey() {
   return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+export const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '')
 export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '')
 
 /** "Tue, Dec 1, 6:30 PM CST" in the viewer's own zone, plus the session's zone if different. */
