@@ -158,10 +158,13 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
     apps = (db.query(VoltApplication).filter(VoltApplication.rep_serial == rep.serial)
             .order_by(VoltApplication.created_at.asc()).all())
     app_dicts = [core.application_dict(db, prog, rep, a) for a in apps]
-    for d, a in zip(app_dicts, apps):
+    # Fiber D2D is only an account + hand-off to Fiber Sales: its (internal)
+    # application record is never shown to the applicant.
+    keep = [(d, a) for d, a in zip(app_dicts, apps) if not fiber_onboarding.is_fiber(db, a)]
+    app_dicts = [d for d, _ in keep]
+    apps = [a for _, a in keep]
+    for d, a in keep:
         d["zoom"] = _zoom_state(db, a)
-        if fiber_onboarding.is_fiber(db, a):
-            d["fiber_onboarding"] = fiber_onboarding.applicant_state(db, a)
     profile_docs = core.requirements(db, prog, rep, None)
     doc_requests = [dict(d, scope="Profile") for d in profile_docs if d["state"] in ("requested", "replace")]
     for a in app_dicts:
@@ -172,6 +175,7 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
             "hiring": hiring.profile_dict(rep), "hiring_missing": hiring.missing_profile(rep),
             "availability_options": hiring.AVAILABILITY,
             "applications": app_dicts,
+            "fiber_onboarding": fiber_onboarding.rep_state(db, rep),
             "profile_documents": profile_docs, "document_requests": doc_requests,
             "sessions": sessions.for_rep(db, rep),
             "updates": _updates(db, prog, rep, apps),
@@ -265,6 +269,18 @@ def start_app(slug: str, body: Dict[str, Any] = Body(...), db: Session = Depends
     app = core.start_application(db, prog, _need_rep(rep), body)
     db.commit()
     return core.application_dict(db, prog, rep, app)
+
+
+@rep_router.post("/{slug}/fiber-onboarding/click")
+@limiter.limit("30/minute")
+def fiber_handoff_click(request: Request, slug: str, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """Fiber D2D Apply / revisit: no VOLT application step. Works for any signed-in
+    VOLT profile, with or without an existing Fiber record."""
+    prog, rep = _me(db, slug, user)
+    out = fiber_onboarding.handoff(db, prog, _need_rep(rep), user)
+    db.commit()
+    return out
 
 
 @rep_router.post("/{slug}/applications/{app_id}/fiber-onboarding/click")

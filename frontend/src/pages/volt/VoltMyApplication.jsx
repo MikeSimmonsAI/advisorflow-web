@@ -172,15 +172,15 @@ function ZoomCard({ app, session, onPick, onChanged }) {
   )
 }
 
-function FiberOnboardingCard({ app, me, reload }) {
-  const fo = app.fiber_onboarding
+function FiberOnboardingCard({ me }) {
+  const fo = me?.fiber_onboarding
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   if (!fo || !fo.available) return null
   async function go() {
     setBusy(true); setErr('')
     try {
-      const r = await volt.fiberOnboardingClick(app.id)   // recorded on the server first
+      const r = await volt.fiberHandoff()   // recorded on the server first
       window.location.assign(r.url)
     } catch (e) { setErr(e.message || 'Could not open Fiber Sales onboarding. Please try again.'); setBusy(false) }
   }
@@ -188,8 +188,8 @@ function FiberOnboardingCard({ app, me, reload }) {
   return (
     <section className="v-panel" aria-labelledby="v-fo-h" data-fiber-onboarding>
       <h3 id="v-fo-h">Your VOLT account is ready.</h3>
-      <p><b>Next step: Complete your Fiber Sales onboarding.</b></p>
-      <p className="v-muted v-small">VOLT recruits and connects you with opportunities. Fiber Sales runs its own onboarding on its own website, so you will leave VOLT when you continue. You can come back here any time to use the link again. You don't need to apply to VOLT again.</p>
+      <p><b>Fiber D2D Sales: continue on the Fiber Sales site.</b></p>
+      <p className="v-muted v-small">VOLT recruits and connects you with opportunities. Fiber Sales runs its own onboarding on its own website, so you will leave VOLT when you continue. You can come back here any time to use the link again. There is no VOLT application to complete.</p>
       <button type="button" className="v-btn v-btn--red" onClick={go} disabled={busy} data-fiber-continue>
         {busy ? 'Opening Fiber Sales…' : 'Continue to Fiber Sales Onboarding'}
       </button>
@@ -241,13 +241,21 @@ export default function MyApplication({ me, reload, portal }) {
   const [toast, setToast] = useState('')
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 5000); return () => clearTimeout(t) }, [toast])
   if (!me?.has_profile) return <Navigate to="/volt#projects" replace />
-  if (!a) return <div className="v-page"><p className="v-muted">No applications yet. <Link to="/volt#projects">See open opportunities</Link></p></div>
+  if (!a) {
+    return (
+      <div className="v-page v-ma">
+        <h1 className="v-ma-title">Hi {me.profile.first_name}.</h1>
+        <FiberOnboardingCard me={me} />
+        {apps.length === 0 && <p className="v-muted" style={{ marginTop: 12 }}>See <Link to="/volt#projects">other open opportunities</Link>.</p>}
+      </div>
+    )
+  }
   const select = (id) => navigate(`/volt/me?application=${encodeURIComponent(id)}`, { replace: true })
   const session = (me.sessions || []).find((s) => s.application_id === a.id && s.status !== 'canceled')
   const canceled = (me.sessions || []).filter((s) => s.application_id === a.id && s.status === 'canceled')
   const docs = [...(a.documents || []), ...(me.profile_documents || [])]
   const updates = (me.updates || []).filter((u) => !u.application_id || u.application_id === a.id).slice(0, 5)
-  const notApplied = (portal?.open_projects || []).filter((x) => !apps.some((y) => y.project?.key === x.key))
+  const notApplied = (portal?.open_projects || []).filter((x) => x.key !== 'fiber' && !apps.some((y) => y.project?.key === x.key))
   const [tag, tagClass] = statusTag(a)
   async function booked() {
     setPicker(false)
@@ -271,6 +279,8 @@ export default function MyApplication({ me, reload, portal }) {
         )}
       </div>
 
+      <FiberOnboardingCard me={me} />
+
       <section className="v-panel v-ma-status" aria-labelledby="v-ma-proj">
         <div>
           <h2 id="v-ma-proj" className="v-ma-proj">{a.project?.name}</h2>
@@ -289,7 +299,6 @@ export default function MyApplication({ me, reload, portal }) {
             {nextButton(a, () => setPicker(true))}
           </div>
         </section>
-        <FiberOnboardingCard app={a} me={me} reload={reload} />
         <ZoomCard app={a} session={session} onPick={() => setPicker(true)}
                   onChanged={async (msg) => { await reload(); setToast(msg) }} />
         {canceled.length > 0 && (
