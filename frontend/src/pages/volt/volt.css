@@ -519,3 +519,69 @@ html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .volt, html { scroll-behavior: auto; } .volt .v-btn--red, .vf-glass { transition: none; }
 }
+
+/* ── DEV-14: sitewide V4 Vibrant Glass (public site + applicant pages) ──
+   Scoped to .volt--glass (the public/applicant Shell). VOLT Operations and the
+   ACA consumer funnel do not use this class and keep their own styling. */
+.volt--glass { --v-glass-dark: linear-gradient(135deg, rgba(14, 14, 26, .9), rgba(52, 14, 40, .84)); }
+.volt--glass .v-head { background: rgba(14, 14, 26, .7); }
+.volt--glass .v-head .v-wrap { min-height: 70px; }
+.volt--glass .v-navlink { border-radius: 99px; transition: background .2s, color .2s; }
+.volt--glass .v-navlink:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.volt--glass .v-btn--ghost { border-color: rgba(255, 255, 255, .45); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.volt--glass .v-btn--ghost:hover { background: rgba(255, 255, 255, .12); }
+.volt--glass .v-foot .v-wrap { padding-top: 26px; padding-bottom: 26px; }
+.volt--glass .v-foot a { color: #ffb3c0; }
+.v-menu { display: none; position: relative; }
+.v-menu summary { list-style: none; cursor: pointer; color: #fff; font-weight: 700; font-size: 13px; padding: 5px 11px; min-height: 32px;
+  display: inline-flex; align-items: center; border: 1px solid rgba(255, 255, 255, .45); border-radius: 8px; }
+.v-menu summary::-webkit-details-marker { display: none; }
+.v-menu-panel { position: absolute; right: 0; top: calc(100% + 10px); min-width: 210px; display: grid; padding: 8px; border-radius: 16px;
+  background: rgba(14, 14, 26, .94); border: 1px solid rgba(255, 255, 255, .2); box-shadow: 0 20px 50px rgba(5, 5, 17, .4);
+  -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%); }
+.v-menu-panel a { color: #fff; text-decoration: none; font-weight: 700; padding: 13px 14px; border-radius: 10px; min-height: 44px; }
+.v-menu-panel a:hover, .v-menu-panel a:focus-visible { background: rgba(229, 30, 58, .35); }
+
+/* homepage hero + sections */
+.volt--glass .v-phero, .volt--glass .v-pbanner { position: relative; isolation: isolate; background: var(--v-glass-dark), #0e0e1a; }
+.volt--glass .v-phero::before { content: ''; position: absolute; z-index: -1; width: 720px; height: 720px; right: -200px; top: -260px; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 47, 77, .45), rgba(229, 30, 58, .12) 40%, transparent 68%); }
+.volt--glass .v-phero h1 { letter-spacing: -.06em; }
+.volt--glass .v-phero-photo { border-radius: 24px; border: 1px solid rgba(255, 255, 255, .22); box-shadow: 0 28px 70px rgba(0, 0, 0, .45), 0 0 60px rgba(229, 30, 58, .18); }
+.volt--glass .v-values-strip { border-top: 1px solid rgba(255, 255, 255, .14); }
+.volt--glass .v-pcard { border-radius: 24px; background: rgba(14, 14, 26, .86); border: 1px solid rgba(255, 255, 255, .16);
+  box-shadow: 0 20px 54px rgba(23, 24, 41, .2); transition: transform .25s, box-shadow .25s; }
+.volt--glass .v-pcard:hover { transform: translateY(-4px); box-shadow: 0 26px 62px rgba(229, 30, 58, .26); }
+.volt--glass .v-pcta { background: linear-gradient(135deg, #f52249, #e51e3a 56%, #9b092b); box-shadow: 0 -1px 0 rgba(255, 255, 255, .2) inset; }
+.volt--glass .v-why, .volt--glass .v-why-grid { border-radius: 24px; }
+.volt--glass .v-talent-cta, .volt--glass .v-talent-band { border-left: 0; border-radius: 24px; border: 1px solid rgba(255, 255, 255, .2);
+  background: var(--v-glass-dark), #0e0e1a; color: #fff; }
+
+/* opportunity pages */
+.volt--glass .v-hero { border-top: 0; border: 1px solid rgba(255, 255, 255, .16); border-radius: 28px; position: relative; isolation: isolate; }
+.volt--glass .v-hero::before { content: ''; position: absolute; z-index: -1; inset: auto -120px -240px auto; width: 560px; height: 560px; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 47, 77, .4), transparent 66%); }
+.volt--glass .v-hero-art { background: rgba(229, 30, 58, .1); }
+.volt--glass .v-pillar { border-radius: 24px; background: rgba(255, 255, 255, .66); border: 1px solid rgba(255, 255, 255, .95);
+  box-shadow: 0 16px 44px rgba(23, 24, 41, .09); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); }
+
+/* register / sign-in / applicant dashboard */
+.volt--glass .v-card, .volt--glass .v-panel { border-radius: 22px; }
+.volt--glass .v-card--project { border-top: 1px solid rgba(255, 255, 255, .95); }
+.volt--glass .v-page h1, .volt--glass .v-page h2 { letter-spacing: -.045em; }
+.volt--glass input, .volt--glass select, .volt--glass textarea { border-color: rgba(15, 15, 24, .38); border-radius: 12px; transition: border-color .2s, box-shadow .2s; }
+.volt--glass input:focus, .volt--glass select:focus, .volt--glass textarea:focus { border-color: var(--v-red); box-shadow: 0 0 0 4px rgba(229, 30, 58, .16); }
+.volt--glass .v-btn { border-radius: 12px; }
+.volt--glass .v-step.now { background: linear-gradient(125deg, #ff3355, #e51e3a); }
+.volt--glass .v-tab.active, .volt--glass .v-tab[aria-current="page"] { color: var(--v-red); }
+.volt--glass .v-modal { border-radius: 24px; border-top: 1px solid rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .92);
+  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+.volt--glass .v-modal-bg { background: rgba(10, 10, 20, .6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.volt--glass .v-alert--ok { background: var(--v-glass-dark), #0e0e1a; }
+
+@media (max-width: 760px) {
+  .v-menu { display: block; }
+  .volt--glass .v-pcard, .volt--glass .v-hero, .volt--glass .v-pillar { border-radius: 20px; }
+}
+@media (max-width: 420px) { .volt--glass .v-head nav .v-btn--ghost:not(.v-btn--sm) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .volt--glass .v-pcard, .volt--glass input { transition: none; } .volt--glass .v-pcard:hover { transform: none; } }

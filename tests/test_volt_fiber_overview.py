@@ -35,3 +35,16 @@ def test_no_earnings_guarantee_language():
 def test_glass_theme_tokens():
     assert "#e51e3a" in CSS and "backdrop-filter" in CSS
     assert "@media (prefers-reduced-motion: reduce)" in CSS
+
+
+def test_dev14_sitewide_glass_scoped_to_public_shell():
+    assert "volt volt--glass" in PORTAL
+    assert 'className="v-menu"' in PORTAL
+    assert ".volt--glass .v-phero" in CSS and ".volt--glass .v-pcard" in CSS
+    ops = (P / "VoltOps.jsx").read_text()
+    assert "volt--glass" not in ops
+    assert "volt--glass" not in (P / "ConsumerSite.jsx").read_text()
+
+
+def test_dev14_fiber_apply_unchanged():
+    assert "/volt/apply/fiber" in OVERVIEW and OVERVIEW.count("<ApplyNow") >= 8

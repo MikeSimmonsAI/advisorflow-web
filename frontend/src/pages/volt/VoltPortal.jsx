@@ -44,7 +44,7 @@ function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) 
   const { pathname } = useLocation()
   const fullWidth = /^\/volt\/projects\/fiber\/?$/.test(pathname)
   return (
-    <div className={`volt${showApply ? ' volt--applybar' : ''}`}>
+    <div className={`volt volt--glass${showApply ? ' volt--applybar' : ''}`}>
       <header className="v-head v-head--sticky">
         <div className="v-wrap">
           <Wordmark />
@@ -60,6 +60,14 @@ function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) 
               <Link className="v-btn v-btn--ghost v-btn--sm" to="/volt/sign-in">Sign In</Link>
             )}
             {showApply && <button type="button" className="v-btn v-btn--red v-btn--sm v-apply-head" onClick={onApply} data-apply="header">Apply Now</button>}
+            <details className="v-menu">
+              <summary aria-label="Menu">Menu</summary>
+              <div className="v-menu-panel" onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
+                <Link to="/volt#projects">Opportunities</Link>
+                <Link to="/volt#why">Why VOLT</Link>
+                {signedIn ? <Link to="/volt/me">My Application</Link> : <Link to="/volt/sign-in">Sign In</Link>}
+              </div>
+            </details>
           </nav>
         </div>
       </header>
