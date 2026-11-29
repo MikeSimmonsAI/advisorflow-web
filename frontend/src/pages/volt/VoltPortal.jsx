@@ -22,6 +22,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import { setVoltToken, useVoltTitle, volt, voltToken } from './voltApi'
 import ApplicationSteps, { DocRow } from './VoltApplication'
 import { ApplyDialog, TalentDialog } from './VoltDialogs'
+import FiberOverview from './FiberOverview'
 import MyApplication, { SupportPage } from './VoltMyApplication'
 import './volt.css'
 
@@ -317,44 +318,6 @@ function ExploreClose({ p, title, text, applyLabel, onTalent }) {
   )
 }
 
-function FiberOpportunity({ p, onTalent }) {
-  // DEV-8: provider-neutral "Fiber D2D Sales". No provider, pay, benefit or
-  // employment claims; applicants apply to VOLT Marketing.
-  const todo = ['Go door to door and talk to homeowners about fiber internet.',
-    'Explain the service, answer questions, and work toward closing sales.',
-    'Keep track of conversations and follow up when needed.']
-  const who = ['People who aren’t afraid to start a conversation.',
-    'People who can handle a “no” and keep going.',
-    'People ready to learn, show up, and put in the work.']
-  const List = ({ items }) => (
-    <ul className="v-checklist" style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 12 }}>
-      {items.map((t) => <li key={t} style={{ display: 'flex', gap: 10 }}><span aria-hidden="true" className="v-red">✓</span><span>{t}</span></li>)}
-    </ul>
-  )
-  return (
-    <div className="v-opp" data-opportunity="fiber">
-      <ExploreHero p={p} eyebrow="We’re hiring"
-        title={<>Fiber D2D<br /><span className="v-red">Sales</span></>}
-        text="Talk to homeowners. Sell fiber internet. Close deals. If you’re good with people and can stay on your feet, this could be a fit."
-        applyLabel="Apply now →" />
-      <div className="v-page">
-        <Pillar id="work" eyebrow="Built for people who can sell" title="What you’ll do">
-          <p>This is a field sales role. You’ll be talking to people face to face, not sitting behind a desk.</p>
-          <List items={todo} />
-        </Pillar>
-        <Pillar id="who" eyebrow="Who we’re looking for" title="Think you’d be good at it?">
-          <List items={who} />
-        </Pillar>
-        <ExploreClose p={p} onTalent={onTalent} applyLabel="Start application →"
-          title={{ h2: 'Put your name in.' }}
-          text={['We’ll review your application and reach out about next steps. Discuss location, schedule, transportation and compensation with your recruiter before committing.']} />
-        <VoltValues />
-        <Link to="/volt" className="v-btn v-btn--line v-btn--sm">← All opportunities</Link>
-      </div>
-    </div>
-  )
-}
-
 function AcaOpportunity({ p, onTalent }) {
   // Outreach, not sales (Mike, 2026-11-06). Accurate about coverage: no
   // promise of free care; eligibility, plans and costs vary. Outreach workers
@@ -394,7 +357,7 @@ function ProjectPage({ portal, onTalent }) {
   const { projectKey } = useParams()
   const p = [...portal.open_projects, ...portal.past_projects].find((x) => x.key === projectKey)
   if (!p) return <Navigate to="/volt" replace />
-  if (p.key === 'fiber') return <FiberOpportunity p={p} onTalent={onTalent} />
+  if (p.key === 'fiber') return <FiberOverview p={p} onTalent={onTalent} />
   if (p.key === 'aca') return <AcaOpportunity p={p} onTalent={onTalent} />
   return (
     <div className="v-page" style={{ maxWidth: 720 }}>
@@ -477,13 +440,11 @@ function Apply({ portal, me, reload }) {
   if (existing && !isFiber) return <Loading />
   const hasProfile = !!me?.has_profile
   if (fiberReady) {
+    if (!handoffErr) return <Loading label="Signing you in" />
     return (
       <div className="v-page" style={{ maxWidth: 640 }} data-fiber-handoff>
-        <span className="v-mono">{project.short_name}</span>
-        <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 6px' }}>Opening Fiber Sales…</h2>
-        <p className="v-muted">Fiber Sales runs its own application on its own website.</p>
         <Alert>{handoffErr}</Alert>
-        {handoffErr && <button type="button" className="v-btn v-btn--red" onClick={() => { handoff.current = true; goFiber() }}>Try again</button>}
+        <button type="button" className="v-btn v-btn--red" onClick={() => { handoff.current = true; goFiber() }}>Try again</button>
       </div>
     )
   }
