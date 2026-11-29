@@ -482,8 +482,36 @@ def auto_retry_skip(job: VoltDevJob) -> Optional[str]:
     return None
 
 
+MERGE_RETRY_MAX = 3
+_MERGE_FINAL = ("changed after approval", "outside VOLT scope", " is closed", " is merged", "Split the pull request")
+
+
+def merge_retry(db: Session, job: VoltDevJob) -> bool:
+    """An approved, tested commit whose merge failed for a passing reason (a
+    required check still finishing, a GitHub error) goes back to waiting for
+    the merge - the SAME commit, same approval; nothing is re-coded. The
+    runner re-checks that the PR still points at exactly that commit."""
+    detail = job.status_detail or ""
+    if (job.status != "failed" or job.kind == "revert" or not job.merge_approved_sha or not job.pr_number
+            or job.head_sha != job.merge_approved_sha or not detail.startswith("Merge refused")
+            or any(x in detail for x in _MERGE_FINAL)):
+        return False
+    tries = (db.query(VoltDevEvent).filter(VoltDevEvent.job_id == job.id, VoltDevEvent.action == "merge_retry",
+                                           VoltDevEvent.detail.like("%%%s%%" % job.merge_approved_sha[:7])).count())
+    if tries >= MERGE_RETRY_MAX:
+        return False
+    job.lease_run_id = job.lease_expires_at = None
+    job.blocked_reason, job.dispatch_count = None, 0
+    _set(db, job, "merge_requested", "Merging the approved commit %s again automatically (try %d of %d) after: %s"
+         % (job.merge_approved_sha[:7], tries + 2, MERGE_RETRY_MAX + 1, detail[:300]), kind="system",
+         action="merge_retry")
+    return True
+
+
 def auto_retry(db: Session, job: VoltDevJob) -> bool:
     """Queue the next attempt of a failed job by itself. Returns True if queued."""
+    if job.merge_approved_sha and merge_retry(db, job):
+        return True
     why_not = auto_retry_skip(job)
     if why_not is not None:
         if job.status in ("failed", "tests_failed"):
