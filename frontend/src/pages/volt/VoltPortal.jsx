@@ -41,6 +41,8 @@ export function Wordmark({ to = '/volt' }) {
 }
 
 function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) {
+  const { pathname } = useLocation()
+  const fullWidth = /^\/volt\/projects\/fiber\/?$/.test(pathname)
   return (
     <div className={`volt${showApply ? ' volt--applybar' : ''}`}>
       <header className="v-head v-head--sticky">
@@ -61,7 +63,7 @@ function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) 
           </nav>
         </div>
       </header>
-      <main className="v-wrap" style={{ flex: 1 }}>{children}</main>
+      <main className={`v-wrap${fullWidth ? ' v-wrap--fiber' : ''}`} style={{ flex: 1 }}>{children}</main>
       <footer className="v-foot">
         <div className="v-wrap"><span>VOLT Marketing · Vision · Ownership · Leadership · Tenacity<br /><span className="v-foot-note">Photos on this site are illustrative.</span></span>
           <span>{onTalent && <button type="button" className="v-btn v-btn--link v-foot-link" onClick={onTalent}>Get Future Opportunities</button>} Need help? <a href={`mailto:${VOLT_SUPPORT_EMAIL}`}>{VOLT_SUPPORT_EMAIL}</a></span></div>
