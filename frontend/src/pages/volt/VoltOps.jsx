@@ -17,6 +17,7 @@ import SheetsPanel, { OpenSheetLink } from './SheetsPanel'
 import Development from './VoltDev'
 import { AcaAccessSettings, AcaApplicants, ApplicantExport, useApplicantExport } from './VoltApplicantAccess'
 import { fmtDate, useVoltTitle } from './voltApi'
+import { Applicants, Campaigns } from './VoltApplicants'
 import './volt.css'
 
 const STAGES = [['draft', 'Draft'], ['submitted', 'Submitted'], ['needs_update', 'Needs update'], ['approved', 'Approved'], ['started', 'Started'], ['withdrawn', 'Withdrawn / closed']]
@@ -120,13 +121,15 @@ function OpsShell({ orgId, home, children }) {
       <main className="v-wrap" style={{ flex: 1 }}>
         {home?.access !== 'aca_applicants' && <nav className="v-tabs" aria-label="VOLT Operations sections">
           <NavLink end className="v-tab" to={base}>Overview</NavLink>
+          <NavLink className="v-tab" to={`${base}/applicants`} data-tab="applicants">Applicants</NavLink>
+          <NavLink className="v-tab" to={`${base}/campaigns`} data-tab="campaigns">Campaigns</NavLink>
           <NavLink className="v-tab" to={`${base}/review`}>Review queue</NavLink>
           <NavLink className="v-tab" to={`${base}/sessions`}>Zoom availability</NavLink>
           <NavLink className="v-tab" to={`${base}/people`}>People & Access</NavLink>
           {home?.dev_principal && <NavLink className="v-tab" to={`${base}/dev`} data-tab="dev">Development</NavLink>}
           <NavLink className="v-tab" to={`${base}/talent`}>Talent Pool</NavLink>
           <NavLink className="v-tab" to={`${base}/email`}>Support email</NavLink>
-          <NavLink className="v-tab" to={`${base}/reps`}>Reps</NavLink>
+          <NavLink className="v-tab" to={`${base}/reps`}>Recruiter directory</NavLink>
           <NavLink className="v-tab" to={`${base}/projects`}>Projects & documents</NavLink>
         </nav>}
         {children}
@@ -206,10 +209,10 @@ function Overview({ orgId, ops }) {
 function ReviewQueue({ orgId, ops }) {
   const exportOptions = useApplicantExport(orgId)
   const [sp, setSp] = useSearchParams()
-  const f = Object.fromEntries(sp.entries())
+  const { app: deepApp, ...f } = Object.fromEntries(sp.entries())
   const [list, setList] = useState(null)
   const [err, setErr] = useState('')
-  const [openId, setOpenId] = useState(null)
+  const [openId, setOpenId] = useState(deepApp || null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (!ops.home) ops.load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const qseq = useRef(0)
@@ -1146,6 +1149,9 @@ export default function VoltOps() {
     <OpsShell orgId={orgId} home={ops.home}>
       <Routes>
         <Route index element={<Overview orgId={orgId} ops={ops} />} />
+        <Route path="applicants" element={<Applicants orgId={orgId} ops={ops} />} />
+        <Route path="campaigns" element={<Campaigns orgId={orgId} ops={ops} />} />
+        <Route path="campaigns/:cid" element={<Campaigns orgId={orgId} ops={ops} />} />
         <Route path="review" element={<ReviewQueue orgId={orgId} ops={ops} />} />
         <Route path="sessions" element={<Sessions orgId={orgId} ops={ops} />} />
         <Route path="people" element={<People orgId={orgId} ops={ops} />} />
