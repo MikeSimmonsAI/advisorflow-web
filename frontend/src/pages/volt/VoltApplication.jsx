@@ -20,7 +20,7 @@
  * only actions, at the end of the step.
  */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { fmtDate, uploadKey, volt } from './voltApi'
 
 export const STAGE_LABEL = { draft: 'Draft', submitted: 'Submitted', needs_update: 'Needs update', approved: 'Approved', started: 'Started', withdrawn: 'Closed' }
@@ -158,6 +158,7 @@ export default function ApplicationSteps({ reload }) {
   const timer = useRef(null)
   const top = useRef(null)
   const stepKey = `af_volt_step_${id}`
+  const [toFiber, setToFiber] = useState(false)
 
   const load = useCallback(async () => {
     const x = await volt.application(id)
@@ -166,6 +167,7 @@ export default function ApplicationSteps({ reload }) {
   }, [id])
   useEffect(() => {
     load().then((x) => {
+      if (x.project?.key === 'fiber') { setToFiber(true); return }   // no VOLT application for Fiber
       const last = buildSteps(x).length - 1
       let s = 0
       try { s = Number(sessionStorage.getItem(stepKey) || 0) } catch { /* private */ }
@@ -209,6 +211,7 @@ export default function ApplicationSteps({ reload }) {
     return () => clearTimeout(timer.current)
   }, [h, ans]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (toFiber && a) return <Navigate to={`/volt/me?application=${encodeURIComponent(a.id)}`} replace />
   if (err && !a) return <div className="v-page"><div className="v-alert v-alert--err" role="alert">{err}</div></div>
   if (!a || !h) return <div className="v-center" role="status"><p className="v-mono">Loading…</p></div>
 

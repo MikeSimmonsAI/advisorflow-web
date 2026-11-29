@@ -97,3 +97,54 @@ def test_click_does_not_confirm_and_other_tenant_isolated(volt):
     assert [x for x in _tracker(volt)["rows"] if x["application_id"] == app_id][0]["status"] == "not_confirmed"
     r = volt["c"].get("/volt/ops/%s/fiber-onboarding" % volt["org"].id, headers=H(volt["db"], volt["other_staff"]))
     assert r.status_code in (403, 404)
+
+
+# ── DEV-12: Apply goes straight to Fiber Sales; no applicant-facing application ──
+def _handoff(volt, tok):
+    return volt["c"].post("/volt/rep/%s/fiber-sales/click" % SLUG, headers=tok)
+
+
+def _fiber_rows(volt, email):
+    return [x for x in _tracker(volt)["rows"] if x["email"] == email]
+
+
+def test_fresh_signup_hands_off_without_any_application(volt):
+    b, tok, out = volt["register"]()                       # account registration (ACA draft is the registration seed)
+    r = _handoff(volt, tok)
+    assert r.status_code == 200 and r.json()["url"] == URL
+    r = _handoff(volt, tok)                                # revisit
+    assert r.status_code == 200 and r.json()["url"] == URL
+    row = _fiber_rows(volt, b["email"])[0]
+    assert row["click_count"] == 2 and row["first_click_at"] and row["last_click_at"]
+    assert row["status"] == "not_confirmed"                # a click is never completion
+    me = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok).json()
+    fa = [a for a in me["applications"] if a["project"]["key"] == "fiber"]
+    assert len(fa) == 1                                    # idempotent internal record
+
+
+def test_signed_in_user_with_no_fiber_record_can_click_and_is_unauthenticated_blocked(volt):
+    _, tok, _ = volt["register"]()
+    me = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok).json()
+    assert not [a for a in me["applications"] if a["project"]["key"] == "fiber"]
+    assert _handoff(volt, tok).status_code == 200
+    assert volt["c"].post("/volt/rep/%s/fiber-sales/click" % SLUG).status_code in (401, 403)
+
+
+def test_legacy_fiber_draft_is_not_solicited_and_history_kept(volt):
+    b, tok, app_id = _fiber(volt)
+    me = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok).json()
+    a = [x for x in me["applications"] if x["id"] == app_id][0]
+    assert a["status"] == "draft"                          # historical record untouched
+    assert a["next_action"]["kind"] == "fiber_sales" and a["next_action"]["remaining"] == []
+    assert a["zoom"]["state"] == "waiting" and a["documents"] == []
+    assert not [d for d in me["document_requests"] if d.get("application_id") == app_id]
+    assert _handoff(volt, tok).status_code == 200
+    assert _fiber_rows(volt, b["email"])[0]["click_count"] == 1
+
+
+def test_aca_application_workflow_unaffected(volt):
+    _, tok, out = volt["register"]()
+    me = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok).json()
+    a = [x for x in me["applications"] if x["id"] == out["application_id"]][0]
+    assert a["project"]["key"] == "aca" and a["status"] == "draft"
+    assert a["next_action"]["kind"] != "fiber_sales" and "fiber_onboarding" not in a

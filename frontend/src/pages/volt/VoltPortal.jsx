@@ -447,10 +447,25 @@ function Apply({ portal, me, reload }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [exists, setExists] = useState(false)
-  // Fiber D2D is a lightweight account capture: land on the dashboard (Fiber Sales button), not the long wizard.
-  const afterSignup = (id) => (projectKey === 'fiber' ? `/volt/me?application=${id}` : `/volt/me/applications/${id}`)
+  const isFiber = projectKey === 'fiber'
+  const afterSignup = (id) => `/volt/me/applications/${id}`
+  const handoff = useRef(false)
+  const [handoffErr, setHandoffErr] = useState('')
 
-  useEffect(() => { if (existing) navigate(afterSignup(existing.id), { replace: true }) }, [existing, navigate])
+  // Fiber D2D: VOLT is account registration only. Record the click on the
+  // server, then leave for Fiber Sales. No VOLT application or draft wizard.
+  const goFiber = useCallback(async () => {
+    setHandoffErr('')
+    try {
+      const r = await volt.fiberSalesClick()
+      window.location.assign(r.url)
+    } catch (x) { handoff.current = false; setHandoffErr(x.message || 'Could not open Fiber Sales. Please try again.') }
+  }, [])
+  const fiberReady = isFiber && !!project?.recruiting && signedIn && !!me?.has_profile
+  useEffect(() => {
+    if (fiberReady && !handoff.current) { handoff.current = true; goFiber() }
+  }, [fiberReady, goFiber])
+  useEffect(() => { if (existing && !isFiber) navigate(afterSignup(existing.id), { replace: true }) }, [existing, isFiber, navigate]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!project) return <div className="v-page"><Alert>That project was not found. <Link to="/volt">See open projects</Link></Alert></div>
   if (!project.recruiting) {
     return (
@@ -459,8 +474,19 @@ function Apply({ portal, me, reload }) {
         <p>This project is no longer accepting applications.</p><Link className="v-btn v-btn--red" to="/volt" style={{ marginTop: 12 }}>See open projects</Link></div></div>
     )
   }
-  if (existing) return <Loading />
+  if (existing && !isFiber) return <Loading />
   const hasProfile = !!me?.has_profile
+  if (fiberReady) {
+    return (
+      <div className="v-page" style={{ maxWidth: 640 }} data-fiber-handoff>
+        <span className="v-mono">{project.short_name}</span>
+        <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 6px' }}>Opening Fiber Sales…</h2>
+        <p className="v-muted">Fiber Sales runs its own application on its own website.</p>
+        <Alert>{handoffErr}</Alert>
+        {handoffErr && <button type="button" className="v-btn v-btn--red" onClick={() => { handoff.current = true; goFiber() }}>Try again</button>}
+      </div>
+    )
+  }
 
   async function submit(e) {
     e.preventDefault()
@@ -468,7 +494,12 @@ function Apply({ portal, me, reload }) {
     setBusy(true)
     try {
       let appId
-      if (hasProfile) {
+      if (isFiber) {
+        if (signedIn) await volt.createProfile({ ...v, project_key: projectKey })
+        else { const r = await volt.register({ ...v, project_key: projectKey }); setVoltToken(r.access_token) }
+        await reload()                            // profile now exists: the effect hands off to Fiber Sales
+        return
+      } else if (hasProfile) {
         const a = await volt.startApplication({ project_key: projectKey })
         appId = a.id
       } else if (signedIn) {
@@ -490,7 +521,7 @@ function Apply({ portal, me, reload }) {
   return (
     <div className="v-page" style={{ maxWidth: 640 }}>
       <span className="v-mono">{project.short_name}</span>
-      <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 6px' }}>{hasProfile ? 'Apply to ' + project.name : 'Register & Apply'}</h2>
+      <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 6px' }}>{isFiber ? 'Create your VOLT account' : hasProfile ? 'Apply to ' + project.name : 'Register & Apply'}</h2>
       {hasProfile
         ? <p className="v-muted">You will use your existing VOLT profile.</p>
         : <p className="v-muted">One profile for every VOLT opportunity. Each application gets its own reference.</p>}
@@ -499,7 +530,7 @@ function Apply({ portal, me, reload }) {
         {exists ? (
           <Alert>This email already has an account. <Link to={`/volt/sign-in?next=/volt/apply/${projectKey}`}>Sign in to continue</Link> or <Link to="/forgot-password?next=/volt/sign-in">reset your password</Link>.</Alert>
         ) : <Alert>{err && !Object.keys(errs).length ? err : (Object.keys(errs).length ? 'Please fix the highlighted fields.' : '')}</Alert>}
-        <button className="v-btn v-btn--red" type="submit" disabled={busy}>{busy ? 'Saving…' : hasProfile ? 'Start application →' : signedIn ? 'Create profile & start →' : 'Create account & start →'}</button>
+        <button className="v-btn v-btn--red" type="submit" disabled={busy}>{busy ? 'Saving…' : isFiber ? (signedIn ? 'Create profile & continue to Fiber Sales →' : 'Create account & continue to Fiber Sales →') : hasProfile ? 'Start application →' : signedIn ? 'Create profile & start →' : 'Create account & start →'}</button>
         {!signedIn && <p className="v-small">Already registered? <Link to={`/volt/sign-in?next=/volt/apply/${projectKey}`}>Sign in</Link></p>}
       </form>
     </div>

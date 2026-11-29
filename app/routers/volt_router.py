@@ -162,6 +162,12 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
         d["zoom"] = _zoom_state(db, a)
         if fiber_onboarding.is_fiber(db, a):
             d["fiber_onboarding"] = fiber_onboarding.applicant_state(db, a)
+            # Fiber has no applicant-facing application: nothing to finish,
+            # no remaining items, no Zoom or document step. History is kept.
+            d["next_action"] = {"kind": "fiber_sales", "label": "Continue to Fiber Sales",
+                                "detail": "", "remaining": []}
+            d["zoom"] = {"state": "waiting", "stage": None}
+            d["documents"] = []
     profile_docs = core.requirements(db, prog, rep, None)
     doc_requests = [dict(d, scope="Profile") for d in profile_docs if d["state"] in ("requested", "replace")]
     for a in app_dicts:
@@ -279,6 +285,22 @@ def fiber_onboarding_click(request: Request, slug: str, app_id: str, db: Session
     if a is None or rep is None or a.rep_serial != _need_rep(rep).serial or not fiber_onboarding.is_fiber(db, a):
         raise HTTPException(status_code=404, detail="Application not found.")
     out = fiber_onboarding.record_click(db, prog, rep, user, a)
+    db.commit()
+    return out
+
+
+@rep_router.post("/{slug}/fiber-sales/click")
+@limiter.limit("30/minute")
+def fiber_sales_click(request: Request, slug: str, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
+    """Fiber D2D Apply: VOLT is only account registration. Any signed-in person
+    with a VOLT profile gets the tracked hand-off, with or without an existing
+    Fiber record. A missing internal tracking record is created idempotently
+    here; it is never an applicant-facing step."""
+    prog, rep = _me(db, slug, user)
+    rep = _need_rep(rep)
+    app = core.start_application(db, prog, rep, {"project_key": fiber_onboarding.PROJECT_KEY})
+    out = fiber_onboarding.record_click(db, prog, rep, user, app)
     db.commit()
     return out
 
