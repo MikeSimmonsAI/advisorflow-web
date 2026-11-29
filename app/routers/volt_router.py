@@ -1038,3 +1038,9 @@ from app.routers import volt_leads_router as _leads  # noqa: E402
 
 public_router.include_router(_leads.public_router)
 ops_router.include_router(_leads.ops_router)
+
+# Applicants workspace + recruiting campaigns (2026-11-28).
+from app.routers import volt_applicants_router as _applicants  # noqa: E402
+
+public_router.include_router(_applicants.public_router)
+ops_router.include_router(_applicants.ops_router)
