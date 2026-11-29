@@ -88,7 +88,7 @@ FIBER_QUESTIONS: List[Dict[str, Any]] = [
      "hint": "A few sentences is plenty. Jobs, teams, volunteering and school all count."},
     # Coachability
     {"key": "motivation", "section": "coachability", "type": "text", "required": True,
-     "label": "What draws you to traveling door-to-door fiber sales?"},
+     "label": "What draws you to door-to-door fiber sales?"},
     {"key": "persistence", "section": "coachability", "type": "text", "required": True,
      "label": "Tell us about a time you kept going after setbacks or a long run of no's."},
     {"key": "coaching_response", "section": "coachability", "type": "text", "required": True,
@@ -98,7 +98,7 @@ FIBER_QUESTIONS: List[Dict[str, Any]] = [
      "options": [["very", "Very comfortable"], ["comfortable", "Comfortable"],
                  ["learning", "Still learning, and willing to practice"], ["unsure", "Unsure"]]},
     {"key": "commitment", "section": "coachability", "type": "confirm", "required": True,
-     "label": "I understand this is a traveling door-to-door sales role and am prepared to participate in "
+     "label": "I understand this is a door-to-door sales role and am prepared to participate in "
               "training, practice, and accurate activity tracking.",
      "options": [["yes", "I understand"]]},
     # Replaced by the commitment above (approved demo, 2026-11-06); kept readable.

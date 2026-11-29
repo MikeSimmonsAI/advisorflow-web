@@ -191,8 +191,8 @@ const CARD = {
   aca: { short: 'ACA', line: 'Connect people with coverage. No license required.',
     text: 'Help connect eligible people with ACA health coverage and guide them toward enrollment assistance. No insurance license required for this outreach role.',
     facts: ['Healthcare outreach', 'No license required'] },
-  fiber: { short: 'Fiber', line: 'Door-to-door. On the road. Room to grow.', text: 'A traveling door-to-door fiber sales opportunity. Tell us where you’re based and when you can travel.',
-    facts: ['Door-to-door sales', 'Traveling gig'] },
+  fiber: { short: 'Fiber', line: 'Talk to homeowners. Sell fiber internet. Close deals.', text: 'A field sales role. You’ll go door to door, talk with homeowners and sell fiber internet.',
+    facts: ['Door-to-door sales', 'Fiber internet'] },
 }
 
 // ── People imagery (src/pages/volt/voltImages.js) ──────────────────────────
@@ -206,7 +206,7 @@ function Photo({ img, className, eager = false, ...rest }) {
   )
 }
 
-// The approved mockup leads with Traveling Fiber Sales, then ACA.
+// The approved mockup leads with Fiber D2D Sales, then ACA.
 const CARD_ORDER = ['fiber', 'aca']
 function orderedProjects(list) {
   return [...list].sort((a, b) => {
@@ -270,7 +270,7 @@ function VoltValues() {
 
 const PROJECT_DETAIL = {
   aca: 'Help connect eligible people with ACA health coverage and guide them toward enrollment assistance. No insurance license required for this outreach role; our team reviews every application.',
-  fiber: 'A traveling door-to-door fiber sales opportunity. The application asks about travel readiness, door-to-door experience and coachability; our team reviews every application.',
+  fiber: 'Talk to homeowners. Sell fiber internet. Close deals. The application asks about your home base, availability, door-to-door experience and coachability; our team reviews every application.',
 }
 
 // ── Explore pages (approved demo, 2026-11-06) ────────────────────────────────
@@ -318,33 +318,36 @@ function ExploreClose({ p, title, text, applyLabel, onTalent }) {
 }
 
 function FiberOpportunity({ p, onTalent }) {
+  // DEV-8: provider-neutral "Fiber D2D Sales". No provider, pay, benefit or
+  // employment claims; applicants apply to VOLT Marketing.
+  const todo = ['Go door to door and talk to homeowners about fiber internet.',
+    'Explain the service, answer questions, and work toward closing sales.',
+    'Keep track of conversations and follow up when needed.']
+  const who = ['People who aren’t afraid to start a conversation.',
+    'People who can handle a “no” and keep going.',
+    'People ready to learn, show up, and put in the work.']
+  const List = ({ items }) => (
+    <ul className="v-checklist" style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 12 }}>
+      {items.map((t) => <li key={t} style={{ display: 'flex', gap: 10 }}><span aria-hidden="true" className="v-red">✓</span><span>{t}</span></li>)}
+    </ul>
+  )
   return (
     <div className="v-opp" data-opportunity="fiber">
-      <ExploreHero p={p} eyebrow="Traveling T-Mobile Fiber D2D Sales"
-        title={<>Great markets.<br />Industry leaders.<br /><span className="v-red">Serious training.</span></>}
-        text="Take your ambition to the doors. Build your sales career around great markets, record-breaking professionals, and training that carries into the field."
-        applyLabel="Apply for Traveling Fiber Sales →" />
+      <ExploreHero p={p} eyebrow="We’re hiring"
+        title={<>Fiber D2D<br /><span className="v-red">Sales</span></>}
+        text="Talk to homeowners. Sell fiber internet. Close deals. If you’re good with people and can stay on your feet, this could be a fit."
+        applyLabel="Apply now →" />
       <div className="v-page">
-        <div className="v-section-head v-section-head--stack" data-reasons>
-          <h2>Three reasons to sell fiber with VOLT.</h2>
-          <p className="v-muted">Great Markets. Industry-Leading People and Leadership. Training and Development.</p>
-        </div>
-        <Pillar id="markets" eyebrow="Reason 1 · Great Markets" title="Put your effort in the right place.">
-          <p>Good selling starts before the first knock. Knowing where fiber is available, understanding the neighborhood, and having clear territory direction gives every conversation a purpose.</p>
-          <p className="v-muted">Our focus is matching a prepared team with a clear market plan. Your recruiter will walk you through the available assignment.</p>
+        <Pillar id="work" eyebrow="Built for people who can sell" title="What you’ll do">
+          <p>This is a field sales role. You’ll be talking to people face to face, not sitting behind a desk.</p>
+          <List items={todo} />
         </Pillar>
-        <Pillar id="people" eyebrow="Reason 2 · Industry-Leading People and Leadership" title="The best in the industry work here.">
-          <p data-best>Work alongside professionals breaking industry records. Learn from their preparation, discipline, and execution, with leadership that sets clear expectations and holds you accountable.</p>
-          <p className="v-muted">Bring the ambition to build your own future and the tenacity to improve. This is where ambition meets a high standard of work.</p>
+        <Pillar id="who" eyebrow="Who we’re looking for" title="Think you’d be good at it?">
+          <List items={who} />
         </Pillar>
-        <Pillar id="training" eyebrow="Reason 3 · Training and Development" title={<>Learn it. Practice it.<br />Take it to the doors.</>}>
-          <p>Understand the product. Learn how to open a conversation, listen to a homeowner, explain the offer, work through objections respectfully, and complete an accurate order.</p>
-          <p className="v-muted">Role-play, feedback, and consistent practice connect what you learn with what you do in the field.</p>
-        </Pillar>
-        <ExploreClose p={p} onTalent={onTalent} applyLabel="Apply Now →"
-          title={{ eyebrow: 'The work', h2: 'Travel. Prepare. Knock. Improve.' }}
-          text={['You’ll travel to an assigned market, prepare with the team, meet homeowners door to door, explain fiber service, and follow through accurately. Coachability, persistence, integrity, and professionalism matter here.',
-            'This opportunity requires travel. Discuss assignment length, transportation, housing, compensation, and expenses with your recruiter before committing.']} />
+        <ExploreClose p={p} onTalent={onTalent} applyLabel="Start application →"
+          title={{ h2: 'Put your name in.' }}
+          text={['We’ll review your application and reach out about next steps. Discuss location, schedule, transportation and compensation with your recruiter before committing.']} />
         <VoltValues />
         <Link to="/volt" className="v-btn v-btn--line v-btn--sm">← All opportunities</Link>
       </div>
