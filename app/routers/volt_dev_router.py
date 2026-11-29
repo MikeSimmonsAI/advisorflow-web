@@ -419,8 +419,9 @@ def runner_report(job_id: str, body: Dict[str, Any] = Body(...), db: Session = D
     if status in ("failed", "tests_failed") and R.auto_retry(db, job):
         status = None
     rows = R.notify(db, job, status) if status else []
-    if status == "deployed" and job.revert_of is None:
-        pass
     db.commit()
+    if job.status == "merge_requested" and D.needs_runner(job):
+        D.dispatch(db, job, "merge")              # merge retry: start a run for it now
+        db.commit()
     _deliver(db, rows)
     return {"ok": True, "status": job.status}

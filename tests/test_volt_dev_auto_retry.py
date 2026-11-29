@@ -73,3 +73,62 @@ def test_a_runner_that_vanished_is_retried(dev, monkeypatch):
     w = _next(dev, run_id="803").json()
     assert w["action"] == "code" and w["job"]["attempt"] == 2 and "lease expired" in w["job"]["previous_failure"]
 
+
+
+def _approved(dev, run="777"):
+    job = _submit(dev, dev["staff"]).json()
+    _next(dev, run_id=run)
+    _report(dev, job["id"], run_id=run, status="ready_to_test", changed_files=["app/services/volt/core.py"],
+            tests_passed=True, pr_number=55, pr_url="https://github.com/x/y/pull/55", head_sha="a" * 40,
+            branch="volt-dev/dev-1-a1")
+    r = dev["c"].post(_base(dev) + "/jobs/%s/approve-merge" % job["ref"], headers=H(dev["db"], dev["staff"]),
+                      json={"tested_commit": "a" * 40})
+    assert r.json()["status"] == "merge_requested", r.text
+    w = _next(dev, run_id="m1").json()
+    assert w["action"] == "merge"
+    return job
+
+
+def test_a_merge_refused_for_a_passing_reason_merges_the_same_commit_again(dev, monkeypatch):
+    _on(monkeypatch)
+    job = _approved(dev)
+    r = _report(dev, job["id"], run_id="m1", status="failed",
+                detail="Merge refused: gh: Repository rule violations found Required status check \"Redesign owner approval\" is expected.")
+    assert r.json()["status"] == "merge_requested"
+    j = _job(dev)
+    assert j.attempt == 1 and j.merge_approved_sha == "a" * 40 and "again automatically" in j.status_detail
+    w = _next(dev, run_id="m2").json()
+    assert w["action"] == "merge" and w["job"]["approved_sha"] == "a" * 40
+    # It stops after a few tries.
+    for n in range(3, 6):
+        _report(dev, job["id"], run_id="m%d" % (n - 1), status="failed", detail="Merge refused: gh: Server Error")
+        _next(dev, run_id="m%d" % n)
+    assert _job(dev).status == "failed"
+
+
+def test_a_pr_that_changed_after_approval_is_not_merged_again(dev, monkeypatch):
+    _on(monkeypatch)
+    job = _approved(dev)
+    r = _report(dev, job["id"], run_id="m1", status="failed",
+                detail="Merge refused: The PR changed after approval (now bbbbbbb, approved aaaaaaa). Retry to test it again.")
+    assert r.json()["status"] == "failed"
+
+
+def test_the_background_pass_picks_up_a_merge_that_failed_earlier(dev, monkeypatch):
+    _on(monkeypatch)
+    from app.services.volt import devdispatch as D
+    job = _approved(dev)
+    monkeypatch.setenv("VOLT_DEV_AUTO_RETRY_MAX", "1")
+    # (as DEV-9 did before this change: the failure was recorded and left)
+    from app.services.volt import devrelay as R
+    monkeypatch.setattr(R, "merge_retry", lambda db, j: False)
+    _report(dev, job["id"], run_id="m1", status="failed", detail="Merge refused: Required status check is expected.")
+    assert _job(dev).status == "failed"
+    monkeypatch.undo()
+    _on(monkeypatch)
+    monkeypatch.setattr(D, "verify_deploys", lambda db, org: [])
+    monkeypatch.setattr(D, "reconcile_github", lambda db: {"merged": [], "approved": []})
+    monkeypatch.setattr(D, "auto_release_pass", lambda db: [])
+    monkeypatch.setattr(D, "_SELFTEST", {"done": True})
+    D.watch_pass(dev["db"])
+    assert _job(dev).status == "merge_requested"

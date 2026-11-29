@@ -669,6 +669,11 @@ def watch_pass(db: Session) -> Dict[str, Any]:
         for j in deployed:
             rows += R.notify(db, j, "deployed")
         released = auto_release_pass(db)
+        # An approved commit whose merge failed for a passing reason is merged
+        # again (same commit, same approval), a few times at most.
+        released += [j for j in db.query(VoltDevJob).filter(VoltDevJob.status == "failed",
+                                                             VoltDevJob.merge_approved_sha.isnot(None)).all()
+                     if R.merge_retry(db, j)]
         db.commit()
         for j in released:
             dispatch(db, j, "merge")

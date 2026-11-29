@@ -203,7 +203,33 @@ def cmd_next():
     output(action="none")
 
 
+_PASSING = ("Required status check", "is expected", "Server Error", "HTTP 5", "Base branch was modified",
+            "not mergeable", "try again", "timed out")
+
+
 def merge(job):
+    """Merge the approved commit. Checks GitHub requires may still be running
+    (the relay starts held checks right at approval), and GitHub sometimes
+    answers with a temporary error: wait and try again for up to 15 minutes."""
+    import time
+    deadline = time.time() + 15 * 60
+    while True:
+        try:
+            return _merge_once(job)
+        except _Again as e:
+            if time.time() > deadline:
+                report(job["id"], status="failed", detail="Merge refused: %s" % e)
+                output(action="none")
+                return
+            print("merge not possible yet (%s); waiting 30 s" % str(e)[:200])
+            time.sleep(30)
+
+
+class _Again(Exception):
+    pass
+
+
+def _merge_once(job):
     pr = gh("GET", "repos/%s/pulls/%d" % (REPO, job["pr_number"]))
     try:
         if pr.get("state") != "open":
@@ -222,6 +248,8 @@ def merge(job):
                  {"merge_method": "squash", "sha": job["approved_sha"],
                   "commit_title": "%s: %s (#%d)" % (job["ref"], job["title"], job["pr_number"])})
     except Exception as e:  # noqa: BLE001
+        if any(x in str(e) for x in _PASSING):
+            raise _Again(str(e))
         report(job["id"], status="failed", detail="Merge refused: %s" % e)
         output(action="none")
         return
