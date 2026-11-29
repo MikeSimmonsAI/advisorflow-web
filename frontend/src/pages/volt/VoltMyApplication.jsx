@@ -16,6 +16,7 @@ import { VOLT_SUPPORT_EMAIL } from '../../utils/voltDomain'
 import { DocRow } from './VoltApplication'
 import { Modal } from './VoltDialogs'
 import { fmtDate, volt } from './voltApi'
+import { OnboardingCard } from './FiberOnboarding'
 
 const KIND = { interview: 'interview', orientation: 'orientation' }
 
@@ -255,6 +256,7 @@ export default function MyApplication({ me, reload, portal }) {
             {nextButton(a, () => setPicker(true))}
           </div>
         </section>
+        {a.onboarding && <OnboardingCard app={a} me={me} reload={reload} />}
         <ZoomCard app={a} session={session} onPick={() => setPicker(true)}
                   onChanged={async (msg) => { await reload(); setToast(msg) }} />
         {canceled.length > 0 && (

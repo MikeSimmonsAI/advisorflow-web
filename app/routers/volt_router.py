@@ -32,7 +32,7 @@ from app.models.volt_models import (
     VoltApplicantAccess, VoltExportPreset, VoltApplication, VoltDocument, VoltProject, VoltRep, VoltSession, VoltSessionAttendee, VoltTalentSignup,
 )
 from app.services.volt import common as C
-from app.services.volt import core, docs, hiring, mail, reports, sessions, talent
+from app.services.volt import core, docs, hiring, mail, onboarding, reports, sessions, talent
 
 from app.services.volt import access as volt_access
 
@@ -160,6 +160,8 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
     app_dicts = [core.application_dict(db, prog, rep, a) for a in apps]
     for d, a in zip(app_dicts, apps):
         d["zoom"] = _zoom_state(db, a)
+        if d["project"] and d["project"]["key"] == onboarding.PROJECT_KEY:
+            d["onboarding"] = onboarding.state_for(db, a)
     profile_docs = core.requirements(db, prog, rep, None)
     doc_requests = [dict(d, scope="Profile") for d in profile_docs if d["state"] in ("requested", "replace")]
     for a in app_dicts:
@@ -270,12 +272,26 @@ def get_app(slug: str, app_id: str, db: Session = Depends(get_db), user: User = 
     prog, rep = _me(db, slug, user)
     app = core.own_application(db, _need_rep(rep), app_id)
     out = core.application_dict(db, prog, rep, app)
+    if onboarding.is_fiber(db, app):
+        out["onboarding"] = onboarding.state_for(db, app)
     out["profile_documents"] = core.requirements(db, prog, rep, None)
     out["hiring"] = hiring.profile_dict(rep)
     out["profile"] = core.rep_profile_dict(rep, user, private=True)
     out["availability_options"] = hiring.AVAILABILITY
     out["missing"] = core.missing_items(db, prog, rep, app) if app.status in ("draft", "needs_update") else []
     return out
+
+
+@rep_router.post("/{slug}/applications/{app_id}/onboarding/continue")
+def onboarding_continue(slug: str, app_id: str, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """Fiber D2D Sales: record the click server-side, THEN hand back the
+    external onboarding URL for the browser to open. Own application only."""
+    prog, rep = _me(db, slug, user)
+    app = core.own_application(db, _need_rep(rep), app_id)
+    url = onboarding.record_click(db, prog, user, rep, app)
+    db.commit()
+    return {"url": url, "onboarding": onboarding.state_for(db, app)}
 
 
 @rep_router.put("/{slug}/applications/{app_id}/answers")
@@ -868,6 +884,23 @@ def ops_scheduling(org_id: str, app_id: str, body: Dict[str, Any] = Body(...), d
 
 
 # ── People & Access ─────────────────────────────────────────────────────────
+
+@ops_router.get("/{org_id}/onboarding/fiber")
+def ops_fiber_onboarding(org_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    _staff(db, user, org_id)
+    return onboarding.tracker(db, org_id)
+
+
+@ops_router.post("/{org_id}/applications/{app_id}/onboarding")
+def ops_fiber_onboarding_verify(org_id: str, app_id: str, body: Dict[str, Any] = Body(...),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Manual verification after checking the Fiber Sales dashboard."""
+    _staff(db, user, org_id, write=True)
+    app = _app_in(db, org_id, app_id)
+    out = onboarding.set_verification(db, org_id, user, app, body.get("status"), body.get("note"))
+    db.commit()
+    return out
+
 
 @ops_router.get("/{org_id}/people")
 def ops_people(org_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
