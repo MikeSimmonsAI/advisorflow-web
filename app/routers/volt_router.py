@@ -32,7 +32,7 @@ from app.models.volt_models import (
     VoltApplicantAccess, VoltExportPreset, VoltApplication, VoltDocument, VoltProject, VoltRep, VoltSession, VoltSessionAttendee, VoltTalentSignup,
 )
 from app.services.volt import common as C
-from app.services.volt import core, docs, hiring, mail, reports, sessions, talent
+from app.services.volt import core, docs, fiber_onboarding, hiring, mail, reports, sessions, talent
 
 from app.services.volt import access as volt_access
 
@@ -160,6 +160,8 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
     app_dicts = [core.application_dict(db, prog, rep, a) for a in apps]
     for d, a in zip(app_dicts, apps):
         d["zoom"] = _zoom_state(db, a)
+        if fiber_onboarding.is_fiber(db, a):
+            d["fiber_onboarding"] = fiber_onboarding.applicant_state(db, a)
     profile_docs = core.requirements(db, prog, rep, None)
     doc_requests = [dict(d, scope="Profile") for d in profile_docs if d["state"] in ("requested", "replace")]
     for a in app_dicts:
@@ -263,6 +265,22 @@ def start_app(slug: str, body: Dict[str, Any] = Body(...), db: Session = Depends
     app = core.start_application(db, prog, _need_rep(rep), body)
     db.commit()
     return core.application_dict(db, prog, rep, app)
+
+
+@rep_router.post("/{slug}/applications/{app_id}/fiber-onboarding/click")
+@limiter.limit("30/minute")
+def fiber_onboarding_click(request: Request, slug: str, app_id: str, db: Session = Depends(get_db),
+                           user: User = Depends(get_current_user)):
+    """Record the click server-side, then hand back the Fiber Sales link. Only
+    this explicit button press calls it, so loading or refreshing the
+    dashboard never counts."""
+    prog, rep = _me(db, slug, user)
+    a = db.get(VoltApplication, app_id)
+    if a is None or rep is None or a.rep_serial != _need_rep(rep).serial or not fiber_onboarding.is_fiber(db, a):
+        raise HTTPException(status_code=404, detail="Application not found.")
+    out = fiber_onboarding.record_click(db, prog, rep, user, a)
+    db.commit()
+    return out
 
 
 @rep_router.get("/{slug}/applications/{app_id}")
@@ -1029,6 +1047,28 @@ def ops_inbox_attachment(org_id: str, message_id: str, att_id: str, db: Session 
         "Content-Disposition": 'attachment; filename="%s"' % name.replace('"', ""),
         "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
         "Content-Security-Policy": "default-src 'none'; sandbox"})
+
+
+# ── Fiber D2D Sales onboarding tracker (DEV-9) ──
+@ops_router.get("/{org_id}/fiber-onboarding")
+def ops_fiber_onboarding(org_id: str, include_test: bool = False, q: str = "", db: Session = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    _staff(db, user, org_id)
+    return fiber_onboarding.tracker(db, org_id, include_test=include_test, q=q)
+
+
+@ops_router.post("/{org_id}/fiber-onboarding/{app_id}/verification")
+def ops_fiber_onboarding_verify(org_id: str, app_id: str, body: Dict[str, Any] = Body(...),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    prog, _ = _staff(db, user, org_id, write=True)
+    a = _app_in(db, org_id, app_id)
+    if not fiber_onboarding.is_fiber(db, a):
+        raise HTTPException(status_code=404, detail="Application not found.")
+    if not isinstance(body.get("verified"), bool):
+        raise HTTPException(status_code=422, detail="Say whether onboarding is confirmed (verified: true or false).")
+    out = fiber_onboarding.set_verification(db, prog, user, a, body["verified"], body.get("note"))
+    db.commit()
+    return out
 
 
 # ═════════════════════════════════════════════════════════ CONSUMER LEADS ═══

@@ -123,6 +123,7 @@ function OpsShell({ orgId, home, children }) {
           <NavLink end className="v-tab" to={base}>Overview</NavLink>
           <NavLink className="v-tab" to={`${base}/applicants`} data-tab="applicants">Applicants</NavLink>
           <NavLink className="v-tab" to={`${base}/campaigns`} data-tab="campaigns">Campaigns</NavLink>
+          <NavLink className="v-tab" to={`${base}/fiber-onboarding`} data-tab="fiber-onboarding">Fiber onboarding</NavLink>
           <NavLink className="v-tab" to={`${base}/review`}>Review queue</NavLink>
           <NavLink className="v-tab" to={`${base}/sessions`}>Zoom availability</NavLink>
           <NavLink className="v-tab" to={`${base}/people`}>People & Access</NavLink>
@@ -464,6 +465,64 @@ function HiringFile({ d }) {
 }
 
 // ── Talent Pool ─────────────────────────────────────────────────────────────
+function FiberOnboarding({ orgId }) {
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [q, setQ] = useState('')
+  const [edit, setEdit] = useState(null)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => api.get(`/volt/ops/${orgId}/fiber-onboarding`, { params: q ? { q } : {} })
+    .then(setData).catch((e) => setErr(msg(e))), [orgId, q])
+  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t) }, [load])
+  async function save(verified) {
+    setBusy(true); setErr('')
+    try {
+      await api.post(`/volt/ops/${orgId}/fiber-onboarding/${edit.application_id}/verification`, { verified, note })
+      setEdit(null); setNote(''); await load()
+    } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
+  }
+  const t = data?.totals
+  return (
+    <>
+      <h2 style={{ fontSize: 30, letterSpacing: '-.04em' }}>Fiber D2D Sales Onboarding Tracker</h2>
+      <p className="v-small v-muted">{data?.notice || 'Loading…'}</p>
+      <Err>{err}</Err>
+      {t && <p className="v-small" data-fo-totals>{t.applicants} applicants · {t.clicked} opened the link · {t.not_clicked} not yet · {t.confirmed} confirmed</p>}
+      <div className="v-filters"><label>Search<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email, phone, city" /></label></div>
+      <div className="v-panel v-scroll">
+        <table className="v-table" data-table="fiber-onboarding">
+          <thead><tr><th>Applicant</th><th>Email</th><th>Phone</th><th>City, state</th><th>Applied</th><th>Clicks</th><th>First click</th><th>Last click</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {data?.rows.length === 0 && <tr><td colSpan="10" className="v-muted">No Fiber D2D Sales applicants yet.</td></tr>}
+            {data?.rows.map((r) => (
+              <tr key={r.application_id}>
+                <td><b>{r.name}</b> <span className="v-small v-muted">{r.applicant_id}</span>{r.is_test && <> <span className="v-tag v-tag--line">Test</span></>}</td>
+                <td>{r.email}</td><td>{r.phone || '—'}</td><td>{[r.city, r.state].filter(Boolean).join(', ') || '—'}</td>
+                <td>{fmtDate(r.applied_at)}</td><td data-fo-clicks>{r.click_count}</td>
+                <td>{r.first_click_at ? new Date(r.first_click_at).toLocaleString() : '—'}</td>
+                <td>{r.last_click_at ? new Date(r.last_click_at).toLocaleString() : '—'}</td>
+                <td><span className={`v-tag ${r.status === 'confirmed' ? '' : 'v-tag--line'}`}>{r.status_label}</span>
+                  {r.last_changed_by && <div className="v-small v-muted">{r.last_changed_by}, {fmtDate(r.last_changed_at)}{r.note ? ` — ${r.note}` : ''}</div>}</td>
+                <td><button type="button" className="v-btn v-btn--line v-btn--sm" onClick={() => { setEdit(r); setNote('') }}>Update</button></td>
+              </tr>))}
+          </tbody>
+        </table>
+      </div>
+      {edit && (
+        <Modal title={`Onboarding: ${edit.name}`} onClose={() => setEdit(null)}>
+          <p className="v-small">Confirm only after you have checked the Fiber Sales dashboard. Your name and the time are recorded.</p>
+          <label>Note (optional)<textarea value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></label>
+          <div className="v-row">
+            <button type="button" className="v-btn v-btn--red" disabled={busy} onClick={() => save(true)}>Mark onboarding confirmed</button>
+            <button type="button" className="v-btn v-btn--line" disabled={busy} onClick={() => save(false)}>Mark not confirmed</button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
 function TalentPool({ orgId }) {
   const [f, setF] = useState({})
   const [data, setData] = useState(null)
@@ -1158,6 +1217,7 @@ export default function VoltOps() {
         <Route path="dev" element={<Development orgId={orgId} />} />
         {/* Consumer Leads moved to its own workspace (/consumer-leads/:orgId). */}
         <Route path="leads" element={<Navigate to={`/consumer-leads/${orgId}`} replace />} />
+        <Route path="fiber-onboarding" element={<FiberOnboarding orgId={orgId} />} />
         <Route path="talent" element={<TalentPool orgId={orgId} />} />
         <Route path="email" element={<SupportEmail orgId={orgId} />} />
         <Route path="reps" element={<Reps orgId={orgId} ops={ops} />} />
