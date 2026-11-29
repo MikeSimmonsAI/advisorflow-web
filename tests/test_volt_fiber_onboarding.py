@@ -28,9 +28,23 @@ def test_url_is_exact():
     assert F.ONBOARDING_URL == URL
 
 
-def test_click_requires_saved_application_then_records(volt):
+def test_draft_fiber_registration_can_click_without_long_application(volt):
     b, tok, app_id = _fiber(volt)
-    assert _click(volt, tok, app_id).status_code == 409          # draft: not yet saved
+    me = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok).json()
+    a = [x for x in me["applications"] if x["id"] == app_id][0]
+    assert a["status"] == "draft" and a["fiber_onboarding"]["available"]
+    r = _click(volt, tok, app_id)
+    assert r.status_code == 200 and r.json()["url"] == URL
+    row = [x for x in _tracker(volt)["rows"] if x["application_id"] == app_id][0]
+    assert row["click_count"] == 1 and row["status"] == "not_confirmed" and row["application_status"] == "draft"
+    _, tok2, out2 = volt["register"]()                            # ACA draft unaffected
+    me2 = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok2).json()
+    assert "fiber_onboarding" not in me2["applications"][0]
+    assert _click(volt, tok2, out2["application_id"]).status_code == 404
+
+
+def test_click_after_submission_records(volt):
+    b, tok, app_id = _fiber(volt)
     _complete(volt["c"], tok, app_id)
     me = volt["c"].get("/volt/rep/%s/me" % SLUG, headers=tok).json()
     fo = [a for a in me["applications"] if a["id"] == app_id][0]["fiber_onboarding"]
