@@ -443,6 +443,77 @@ def retry(db: Session, job: VoltDevJob, user: User) -> VoltDevJob:
     return job
 
 
+# ── automatic retry of failed attempts (2026-11-29) ─────────────────────────
+# A failed attempt is queued again by itself - no one has to press Retry - up
+# to VOLT_DEV_AUTO_RETRY_MAX attempts in all (default 3). The next attempt is
+# told why the last one failed. Failures a new attempt can't fix stop and wait
+# for a person: Claude asked questions, the Claude login is refused, Claude
+# changed nothing, a merge was refused after approval, or a rollback failed.
+NO_AUTO_RETRY = (
+    ("Implementation blocked", "Claude needs answers to its questions"),
+    ("Anthropic refused", "the Claude login for the pipeline was refused"),
+    ("Claude finished without changing any files", "Claude changed nothing; the request needs more detail"),
+)
+
+
+def auto_retry_max() -> int:
+    try:
+        return max(1, int(os.environ.get("VOLT_DEV_AUTO_RETRY_MAX") or 3))
+    except ValueError:
+        return 3
+
+
+def auto_retry_skip(job: VoltDevJob) -> Optional[str]:
+    """Why this failed job is NOT retried automatically (None = retry it)."""
+    if job.status not in ("failed", "tests_failed"):
+        return "not failed"
+    if job.kind == "revert":
+        return "a rollback that fails needs a person"
+    if job.merge_approved_sha:
+        return "the merge of an approved commit failed"
+    if job.blocked_reason:
+        return "blocked"
+    if job.attempt >= auto_retry_max():
+        return "already tried %d times" % job.attempt
+    detail = job.status_detail or ""
+    for prefix, why in NO_AUTO_RETRY:
+        if prefix in detail:
+            return why
+    return None
+
+
+def auto_retry(db: Session, job: VoltDevJob) -> bool:
+    """Queue the next attempt of a failed job by itself. Returns True if queued."""
+    why_not = auto_retry_skip(job)
+    if why_not is not None:
+        if job.status in ("failed", "tests_failed"):
+            _audit_user(db, job, None, "auto_retry_skipped", status=job.status,
+                        detail="Not retried automatically: %s. Press Retry after a change." % why_not, kind="system")
+        return False
+    failure = job.status_detail or STATUS_LABELS.get(job.status, job.status)
+    if job.status == "tests_failed" and job.tests_summary:
+        failure = "%s Tests: %s" % (failure, job.tests_summary)
+    _audit_user(db, job, None, "attempt_failed", status=job.status,
+                detail="Attempt %d failed: %s" % (job.attempt, failure[:3500]), kind="system")
+    job.attempt += 1
+    job.lease_run_id = job.lease_expires_at = None
+    job.tests_passed = job.tests_summary = None
+    job.pr_number = job.pr_url = job.head_sha = job.branch = job.preview_url = None
+    job.merge_requested_by = job.merge_requested_at = job.merge_approved_sha = None
+    job.blocked_reason, job.dispatch_count = None, 0
+    _set(db, job, "queued", "Retrying automatically (attempt %d of %d) after: %s"
+         % (job.attempt, auto_retry_max(), failure[:300]), kind="system", action="auto_retry")
+    return True
+
+
+def previous_failure(db: Session, job: VoltDevJob) -> Optional[str]:
+    if job.attempt <= 1:
+        return None
+    e = (db.query(VoltDevEvent).filter(VoltDevEvent.job_id == job.id, VoltDevEvent.action == "attempt_failed")
+         .order_by(VoltDevEvent.at.desc()).first())
+    return e.detail if e else None
+
+
 def cancel(db: Session, job: VoltDevJob, user: User) -> VoltDevJob:
     if job.status not in ("queued", "ready_to_test", "tests_failed"):
         _err(409, "Only a queued or not-yet-merged job can be canceled.", "not_cancelable")
@@ -613,7 +684,8 @@ def _expire_leases(db: Session) -> list:
             continue
         _set(db, j, "failed", "The runner stopped before finishing (lease expired: no report for 60 minutes). Retry to run it again.",
              kind="system", action="lease_expired")
-        out.append(j)
+        if not auto_retry(db, j):
+            out.append(j)
     return out
 
 
@@ -642,6 +714,7 @@ def runner_next(db: Session, claims: Dict[str, Any], body: Optional[Dict[str, An
     """Hand the runner ONE thing to do: merges first, then the oldest queued
     job (VOLT tenants only). Plus the merged jobs awaiting deploy proof."""
     _expire_leases(db)
+    db.flush()                       # an automatically retried job is visible to the pick below
     creds = record_runner(db, claims, body)
     run_id = str(claims.get("run_id") or "")
     run_url = "https://github.com/%s/actions/runs/%s" % (REPO, run_id) if run_id else None
@@ -676,7 +749,7 @@ def runner_next(db: Session, claims: Dict[str, Any], body: Optional[Dict[str, An
             return {"action": "revert", "job": payload, "deploy_watch": deploy_watch, "more": _more(q.id)}
         _set(db, q, "claude_working", "The runner started; Claude is working on it", kind="runner",
              action="runner_claimed")
-        payload = dict(_runner_job(q), attachments=[
+        payload = dict(_runner_job(q), previous_failure=previous_failure(db, q), attachments=[
             dict(attachment_dict(a), data_b64=base64.b64encode(a.data).decode("ascii")) for a in attachments(db, q)])
         return {"action": "code", "job": payload, "deploy_watch": deploy_watch, "more": _more(q.id)}
     return {"action": "none", "deploy_watch": deploy_watch, "more": 0}
