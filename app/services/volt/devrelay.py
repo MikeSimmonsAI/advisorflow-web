@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import base64
 import os
 import re
 import secrets
@@ -47,7 +48,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.models import User
-from app.models.volt_models import VoltDevEvent, VoltDevJob, VoltDevNonce, VoltDevToken, VoltProgram
+from app.models.volt_models import VoltDevAttachment, VoltDevEvent, VoltDevJob, VoltDevNonce, VoltDevToken, VoltProgram
 from app.services.volt import common as C
 
 REPO = os.environ.get("VOLT_DEV_REPO", "MikeSimmonsAI/advisorflow-web")
@@ -319,6 +320,107 @@ def submit(db: Session, org_id: str, user: User, body: Dict[str, Any], via: str 
     return job, True
 
 
+# ── files attached to a request ─────────────────────────────────────────────
+# Photos, logos, screenshots and documents the requester wants Claude to use.
+# Checked by content (not just the name): an "image" must really be one.
+ATTACH_MAX_FILE = 8 * 1024 * 1024
+ATTACH_MAX_FILES = 10
+ATTACH_MAX_TOTAL = 40 * 1024 * 1024
+_SNIFF = (
+    (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
+    (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
+    (b"GIF87a", "image/gif", ".gif"), (b"GIF89a", "image/gif", ".gif"),
+    (b"%PDF-", "application/pdf", ".pdf"),
+)
+_TEXT_EXT = {".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv"}
+
+
+def _kind_of(filename: str, data: bytes) -> tuple:
+    for magic, ctype, ext in _SNIFF:
+        if data.startswith(magic):
+            return ctype, ext
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext in _TEXT_EXT:
+        try:
+            data.decode("utf-8")
+            return _TEXT_EXT[ext], ext
+        except UnicodeDecodeError:
+            pass
+    _err(415, "%s isn't a supported file. Attach PNG, JPG, GIF or WebP images, PDFs, or .txt/.md/.csv text."
+         % (filename or "That file"), "bad_file_type")
+
+
+def _safe_name(filename: str, ext: str) -> str:
+    base = os.path.splitext(os.path.basename((filename or "").replace("\\", "/")))[0]
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", base).strip("-._").lower()[:60] or "file"
+    return base + ext
+
+
+def attachments(db: Session, job: VoltDevJob) -> List[VoltDevAttachment]:
+    return (db.query(VoltDevAttachment).filter(VoltDevAttachment.job_id == job.id)
+            .order_by(VoltDevAttachment.created_at.asc()).all())
+
+
+def attachment_dict(a: VoltDevAttachment) -> Dict[str, Any]:
+    return {"id": a.id, "filename": a.filename, "content_type": a.content_type, "size": a.size,
+            "sha256": a.sha256, "created_at": C.iso(a.created_at)}
+
+
+def add_attachment(db: Session, job: VoltDevJob, user: Optional[User], filename: str, data: bytes) -> VoltDevAttachment:
+    if job.kind != "change" or job.lease_run_id or job.status not in ("queued", "failed", "tests_failed", "canceled"):
+        _err(409, "Files can be added while a request is waiting, failed or canceled - not while Claude is "
+                  "working on it or after it is ready for review.", "attach_closed")
+    if not data:
+        _err(422, "%s is empty." % (filename or "That file"), "empty_file")
+    if len(data) > ATTACH_MAX_FILE:
+        _err(413, "%s is larger than 8 MB." % (filename or "That file"), "file_too_large")
+    ctype, ext = _kind_of(filename, data)
+    have = attachments(db, job)
+    if len(have) >= ATTACH_MAX_FILES:
+        _err(413, "A request can have up to %d files." % ATTACH_MAX_FILES, "too_many_files")
+    if sum(a.size for a in have) + len(data) > ATTACH_MAX_TOTAL:
+        _err(413, "A request's files can total up to 40 MB.", "files_too_large")
+    name, n = _safe_name(filename, ext), 2
+    taken = {a.filename for a in have}
+    stem = name[: -len(ext)]
+    while name in taken:
+        name, n = "%s-%d%s" % (stem, n, ext), n + 1
+    a = VoltDevAttachment(job_id=job.id, organization_id=job.organization_id, filename=name, content_type=ctype,
+                          size=len(data), sha256=hashlib.sha256(data).hexdigest(), data=data,
+                          uploaded_by=getattr(user, "id", None))
+    db.add(a)
+    db.flush()
+    _audit_user(db, job, user, "file_attached", status=job.status, detail="%s (%s, %d KB)" % (name, ctype, (len(data) + 1023) // 1024))
+    return a
+
+
+def check_batch(db: Session, job: VoltDevJob, blobs: List[tuple]) -> None:
+    """Refuse a whole upload up front if it would break a limit, so a batch
+    is never half-saved."""
+    have = attachments(db, job)
+    if len(have) + len(blobs) > ATTACH_MAX_FILES:
+        _err(413, "A request can have up to %d files (it has %d)." % (ATTACH_MAX_FILES, len(have)), "too_many_files")
+    if sum(a.size for a in have) + sum(len(d) for _, d in blobs) > ATTACH_MAX_TOTAL:
+        _err(413, "A request's files can total up to 40 MB.", "files_too_large")
+    for name, data in blobs:
+        if len(data) > ATTACH_MAX_FILE:
+            _err(413, "%s is larger than 8 MB." % (name or "That file"), "file_too_large")
+        _kind_of(name, data)
+
+
+def remove_attachment(db: Session, job: VoltDevJob, user: User, attachment_id: str) -> None:
+    if job.lease_run_id or job.status not in ("queued", "failed", "tests_failed", "canceled"):
+        _err(409, "Files can't be removed while Claude is working on the request.", "attach_closed")
+    a = db.query(VoltDevAttachment).filter(VoltDevAttachment.id == attachment_id,
+                                           VoltDevAttachment.job_id == job.id).first()
+    if a is None:
+        _err(404, "No such file on this request.", "no_file")
+    _audit_user(db, job, user, "file_removed", status=job.status, detail=a.filename)
+    db.delete(a)
+
+
 def by_ref(db: Session, org_id: str, ref: str) -> VoltDevJob:
     ref = str(ref or "").strip().upper().replace("DEV-", "")
     q = db.query(VoltDevJob).filter(VoltDevJob.organization_id == org_id)
@@ -442,6 +544,9 @@ def job_dict(db: Session, job: VoltDevJob, events: bool = False) -> Dict[str, An
                           ("GitHub runner" if e.actor_kind == "runner" else "System")} for e in rows]
     out["progress"] = progress(job, rows)
     out["blocked_reason"] = job.blocked_reason
+    out["attachments"] = [attachment_dict(a) for a in attachments(db, job)]
+    out["can"]["attach"] = (job.kind == "change" and not job.lease_run_id
+                            and job.status in ("queued", "failed", "tests_failed", "canceled"))
     return out
 
 
@@ -571,7 +676,9 @@ def runner_next(db: Session, claims: Dict[str, Any], body: Optional[Dict[str, An
             return {"action": "revert", "job": payload, "deploy_watch": deploy_watch, "more": _more(q.id)}
         _set(db, q, "claude_working", "The runner started; Claude is working on it", kind="runner",
              action="runner_claimed")
-        return {"action": "code", "job": _runner_job(q), "deploy_watch": deploy_watch, "more": _more(q.id)}
+        payload = dict(_runner_job(q), attachments=[
+            dict(attachment_dict(a), data_b64=base64.b64encode(a.data).decode("ascii")) for a in attachments(db, q)])
+        return {"action": "code", "job": payload, "deploy_watch": deploy_watch, "more": _more(q.id)}
     return {"action": "none", "deploy_watch": deploy_watch, "more": 0}
 
 

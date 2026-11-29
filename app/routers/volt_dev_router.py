@@ -10,9 +10,10 @@ See app/services/volt/devrelay.py for the rules.
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.deps import get_current_user, get_db
@@ -85,6 +86,78 @@ def dev_job(org_id: str, ref: str, db: Session = Depends(get_db), user: User = D
         result["release_blocker"] = None if chk["ok"] else chk["blocker"]
         result["can"]["approve_merge"] = chk["ok"]
     return result
+
+
+async def _read_files(files: Optional[List[UploadFile]]) -> List[tuple]:
+    out = []
+    for f in files or []:
+        data = await f.read(R.ATTACH_MAX_FILE + 1)
+        out.append((f.filename or "file", data))
+    return out
+
+
+@console.post("/{org_id}/jobs/with-files")
+async def dev_submit_with_files(org_id: str, title: str = Form(...), request: str = Form(...),
+                                idempotency_key: Optional[str] = Form(None), campaign: Optional[str] = Form(None),
+                                files: Optional[List[UploadFile]] = File(None),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Submit a request together with its files, so Claude never starts
+    before the files are there."""
+    R.require_principal(db, user, org_id)
+    blobs = await _read_files(files)
+    job, created = R.submit(db, org_id, user, {"title": title, "request": request,
+                                               "idempotency_key": idempotency_key, "campaign": campaign}, via="console")
+    if created:
+        try:
+            R.check_batch(db, job, blobs)
+            for name, data in blobs:
+                R.add_attachment(db, job, user, name, data)
+        except Exception:
+            db.rollback()        # no job without its files
+            raise
+    db.commit()
+    if created:
+        D.dispatch(db, job, "start")
+        db.commit()
+    return dict(R.job_dict(db, job, events=True), created=created)
+
+
+@console.post("/{org_id}/jobs/{ref}/files")
+async def dev_attach(org_id: str, ref: str, files: List[UploadFile] = File(...),
+                     db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    R.require_principal(db, user, org_id)
+    job = R.by_ref(db, org_id, ref)
+    blobs = await _read_files(files)
+    try:
+        R.check_batch(db, job, blobs)
+        for name, data in blobs:
+            R.add_attachment(db, job, user, name, data)
+    except Exception:
+        db.rollback()            # a batch is all or nothing
+        raise
+    db.commit()
+    return R.job_dict(db, job, events=True)
+
+
+@console.get("/{org_id}/jobs/{ref}/files/{file_id}")
+def dev_file(org_id: str, ref: str, file_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    R.require_principal(db, user, org_id)
+    job = R.by_ref(db, org_id, ref)
+    a = next((x for x in R.attachments(db, job) if x.id == file_id), None)
+    if a is None:
+        raise HTTPException(404, "No such file on this request.")
+    return Response(content=a.data, media_type=a.content_type, headers={
+        "Content-Disposition": 'attachment; filename="%s"' % a.filename, "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store"})
+
+
+@console.delete("/{org_id}/jobs/{ref}/files/{file_id}")
+def dev_unattach(org_id: str, ref: str, file_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    R.require_principal(db, user, org_id)
+    job = R.by_ref(db, org_id, ref)
+    R.remove_attachment(db, job, user, file_id)
+    db.commit()
+    return R.job_dict(db, job, events=True)
 
 
 @console.post("/{org_id}/jobs/{ref}/{action}")

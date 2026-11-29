@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, API_BASE } from '../../api/client'
+import { api, API_BASE, fetchObjectUrl } from '../../api/client'
 import { Modal } from './VoltDialogs'
 import { fmtDate } from './voltApi'
 
@@ -86,6 +86,46 @@ function Steps({ job }) {
   )
 }
 
+const ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv'
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+
+// Files attached to a request: photos, logos, screenshots or documents Claude
+// should use. Added before sending, or to a waiting/failed request before Retry.
+function Files({ orgId, job, onJob }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const files = job.attachments || []
+  async function add(list) {
+    if (!list?.length) return
+    setBusy(true); setErr('')
+    const fd = new FormData()
+    Array.from(list).forEach((f) => fd.append('files', f))
+    try { onJob(await api.post(`/volt/dev/${orgId}/jobs/${job.ref}/files`, fd)) } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
+  }
+  async function remove(id) {
+    setBusy(true); setErr('')
+    try { onJob(await api.delete(`/volt/dev/${orgId}/jobs/${job.ref}/files/${id}`)) } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
+  }
+  async function open(f) {
+    try { const url = await fetchObjectUrl(`/volt/dev/${orgId}/jobs/${job.ref}/files/${f.id}`); const a = document.createElement('a'); a.href = url; a.download = f.filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000) } catch (e) { setErr(msg(e)) }
+  }
+  if (!files.length && !job.can?.attach) return null
+  return (
+    <section className="v-panel" data-dev-files>
+      <h3>Files for Claude</h3>
+      {files.length === 0 ? <p className="v-small v-muted">No files attached.</p> : (
+        <ul className="v-small">{files.map((f) => (
+          <li key={f.id} data-dev-file={f.filename}><button type="button" className="v-btn v-btn--link" onClick={() => open(f)}>{f.filename}</button> · {kb(f.size)}
+            {job.can?.attach && <> · <button type="button" className="v-btn v-btn--link" onClick={() => remove(f.id)} disabled={busy}>Remove</button></>}</li>))}</ul>)}
+      {job.can?.attach && (
+        <label className="v-btn v-btn--line v-btn--sm" style={{ cursor: 'pointer' }}>{busy ? 'Uploading…' : 'Attach files'}
+          <input type="file" multiple accept={ACCEPT} hidden disabled={busy} onChange={(e) => { add(e.target.files); e.target.value = '' }} data-dev-attach /></label>)}
+      {job.can?.attach && <p className="v-small v-muted">Photos, logos, screenshots or documents (PNG, JPG, GIF, WebP, PDF, text). Up to 10 files, 8 MB each. Add them here, then press Retry.</p>}
+      {err && <div className="v-alert v-alert--err" role="alert">{err}</div>}
+    </section>
+  )
+}
+
 function JobDrawer({ orgId, job: initial, onClose, onChanged }) {
   const [job, setJob] = useState({ ...initial, can: { ...initial.can, approve_merge: false } })
   const [busy, setBusy] = useState('')
@@ -153,6 +193,7 @@ function JobDrawer({ orgId, job: initial, onClose, onChanged }) {
           <h3>Request</h3>
           <p className="v-small" style={{ whiteSpace: 'pre-wrap' }}>{job.request}</p>
         </section>
+        <Files orgId={orgId} job={job} onJob={(j) => { setJob(j); onChanged() }} />
         <section className="v-panel">
           <h3>Timeline</h3>
           <ul className="v-ma-updates" data-dev-timeline>{(job.events || []).map((e, i) => (
@@ -221,6 +262,7 @@ export default function Development({ orgId, campaign: fixedCampaign = null, bac
   const [idem, setIdem] = useState(newKey)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [files, setFiles] = useState([])
   const load = useCallback(() => api.get(`/volt/dev/${orgId}/jobs`).then((r) => setJobs(r.items)).catch((e) => setErr(msg(e))), [orgId])
   useVisiblePoll(load, 20000)
   const open = sp.get('job')
@@ -231,8 +273,17 @@ export default function Development({ orgId, campaign: fixedCampaign = null, bac
     if (busy) return
     setBusy(true); setErr(''); setNote('')
     try {
-      const j = await api.post(`/volt/dev/${orgId}/jobs`, { ...v, idempotency_key: idem, ...(campaign ? { campaign } : {}) })
-      setV({ title: '', request: '' }); setIdem(newKey())
+      let j
+      if (files.length) {
+        const fd = new FormData()
+        fd.append('title', v.title); fd.append('request', v.request); fd.append('idempotency_key', idem)
+        if (campaign) fd.append('campaign', campaign)
+        files.forEach((f) => fd.append('files', f))
+        j = await api.post(`/volt/dev/${orgId}/jobs/with-files`, fd)
+      } else {
+        j = await api.post(`/volt/dev/${orgId}/jobs`, { ...v, idempotency_key: idem, ...(campaign ? { campaign } : {}) })
+      }
+      setV({ title: '', request: '' }); setIdem(newKey()); setFiles([])
       setNote(j.dispatch?.state === 'dispatched'
         ? `${j.ref} submitted, and GitHub accepted the start request. It shows "Running" once the runner picks it up (usually within a minute or two).`
         : `${j.ref} submitted. ${j.dispatch?.error || 'Waiting for the runner.'}`)
@@ -250,7 +301,9 @@ export default function Development({ orgId, campaign: fixedCampaign = null, bac
         <label>Title<input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} maxLength={140} required data-dev-title /></label>
         <label>What should change?<textarea rows={5} value={v.request} onChange={(e) => setV({ ...v, request: e.target.value })} maxLength={8000} required data-dev-request
           placeholder="Describe the change in VOLT Marketing: which page, what it should say or do, anything to keep the same." /></label>
-        <p className="v-small v-muted">Claude may change VOLT Marketing files only. Anything else is refused automatically.</p>
+        <label>Files (optional)<input type="file" multiple accept={ACCEPT} onChange={(e) => setFiles(Array.from(e.target.files || []).slice(0, 10))} data-dev-files-input /></label>
+        {files.length > 0 && <p className="v-small" data-dev-files-picked>{files.length} file(s): {files.map((f) => `${f.name} (${kb(f.size)})`).join(', ')}</p>}
+        <p className="v-small v-muted">Attach photos, logos, screenshots or documents Claude should use (PNG, JPG, GIF, WebP, PDF, text; up to 10 files, 8 MB each). Claude may change VOLT Marketing files only. Anything else is refused automatically.</p>
         <button className="v-btn v-btn--red" type="submit" disabled={busy || !v.title.trim() || v.request.trim().length < 10} data-dev-submit>{busy ? 'Sending…' : 'Send to Claude'}</button>
         {note && <div className="v-alert v-alert--info" role="status" data-dev-note>{note}</div>}
       </form>
