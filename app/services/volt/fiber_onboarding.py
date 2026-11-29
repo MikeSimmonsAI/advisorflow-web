@@ -69,6 +69,30 @@ def applicant_state(db, app: VoltApplication) -> Dict[str, Any]:
             "status": s["status"], "status_label": s["status_label"], "verified_at": s["verified_at"]}
 
 
+def rep_application(db, rep: VoltRep) -> Optional[VoltApplication]:
+    return (db.query(VoltApplication).join(VoltProject, VoltProject.id == VoltApplication.project_id)
+            .filter(VoltApplication.rep_serial == rep.serial, VoltProject.key == PROJECT_KEY)
+            .order_by(VoltApplication.created_at.asc()).first())
+
+
+def rep_state(db, rep: VoltRep) -> Dict[str, Any]:
+    """Applicant-facing Fiber hand-off state. Works with NO application record:
+    the internal record is created only when the link is first used."""
+    a = rep_application(db, rep)
+    if a is None:
+        return {"available": True, "link_clicked": False, "click_count": 0, "last_click_at": None,
+                "status": "not_confirmed", "status_label": "Not confirmed yet", "verified_at": None}
+    return applicant_state(db, a)
+
+
+def handoff(db, prog, rep: VoltRep, user: User) -> Dict[str, Any]:
+    """Apply / revisit: idempotently ensure the internal tracking record (never
+    applicant-facing), record the click server-side, return the exact URL."""
+    from app.services.volt import core
+    a = rep_application(db, rep) or core.start_application(db, prog, rep, {"project_key": PROJECT_KEY})
+    return record_click(db, prog, rep, user, a)
+
+
 def record_click(db, prog, rep: VoltRep, user: User, app: VoltApplication) -> Dict[str, Any]:
     if app.status in _BLOCKED:
         raise HTTPException(status_code=409, detail={
