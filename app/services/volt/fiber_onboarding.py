@@ -28,8 +28,9 @@ ENTITY = "fiber_onboarding"
 DESTINATION_ID = "fibersales-apply-m-cmqaavele"
 # Exact link, tracking parameter included. Never rebuilt or normalised.
 ONBOARDING_URL = "https://www.fibersales.co/apply?m=cmqaavele000104kvocj9aksw"
-# A draft has not been submitted, so VOLT does not yet hold the full application.
-_BLOCKED = ("draft", "withdrawn")
+# VOLT is only account capture for Fiber: a saved draft may continue to Fiber
+# Sales without finishing the long VOLT application. Only withdrawn is closed.
+_BLOCKED = ("withdrawn",)
 
 
 def is_fiber(db, app: VoltApplication) -> bool:
@@ -71,7 +72,7 @@ def applicant_state(db, app: VoltApplication) -> Dict[str, Any]:
 def record_click(db, prog, rep: VoltRep, user: User, app: VoltApplication) -> Dict[str, Any]:
     if app.status in _BLOCKED:
         raise HTTPException(status_code=409, detail={
-            "message": "Submit your Fiber D2D Sales application first.", "code": "application_not_saved"})
+            "message": "This application was withdrawn.", "code": "application_withdrawn"})
     C.audit(db, prog.organization_id, user, ENTITY, app.id, "link_click", field="destination",
             new=DESTINATION_ID)
     db.flush()

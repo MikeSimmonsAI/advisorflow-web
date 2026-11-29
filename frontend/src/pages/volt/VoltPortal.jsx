@@ -447,8 +447,10 @@ function Apply({ portal, me, reload }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [exists, setExists] = useState(false)
+  // Fiber D2D is a lightweight account capture: land on the dashboard (Fiber Sales button), not the long wizard.
+  const afterSignup = (id) => (projectKey === 'fiber' ? `/volt/me?application=${id}` : `/volt/me/applications/${id}`)
 
-  useEffect(() => { if (existing) navigate(`/volt/me/applications/${existing.id}`, { replace: true }) }, [existing, navigate])
+  useEffect(() => { if (existing) navigate(afterSignup(existing.id), { replace: true }) }, [existing, navigate])
   if (!project) return <div className="v-page"><Alert>That project was not found. <Link to="/volt">See open projects</Link></Alert></div>
   if (!project.recruiting) {
     return (
@@ -478,7 +480,7 @@ function Apply({ portal, me, reload }) {
         appId = r.application_id
       }
       await reload()
-      navigate(`/volt/me/applications/${appId}`)
+      navigate(afterSignup(appId))
     } catch (x) {
       if (x.detail?.code === 'account_exists') setExists(true)
       setErrs(x.detail?.fields || {})

@@ -187,7 +187,7 @@ function FiberOnboardingCard({ app, me, reload }) {
   const confirmed = fo.status === 'confirmed'
   return (
     <section className="v-panel" aria-labelledby="v-fo-h" data-fiber-onboarding>
-      <h3 id="v-fo-h">Your VOLT application is saved.</h3>
+      <h3 id="v-fo-h">Your VOLT account is ready.</h3>
       <p><b>Next step: Complete your Fiber Sales onboarding.</b></p>
       <p className="v-muted v-small">VOLT recruits and connects you with opportunities. Fiber Sales runs its own onboarding on its own website, so you will leave VOLT when you continue. You can come back here any time to use the link again. You don't need to apply to VOLT again.</p>
       <button type="button" className="v-btn v-btn--red" onClick={go} disabled={busy} data-fiber-continue>
