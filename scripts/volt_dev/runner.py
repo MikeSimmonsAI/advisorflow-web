@@ -134,6 +134,36 @@ def out_of_scope(paths):
     return [p for p in paths if not any(re.match(rx, p) for rx in SCOPE)]
 
 
+ATTACH_DIR = os.path.join(TMP, "volt-dev-attachments")
+
+
+def save_attachments(job):
+    """Write the request's attached files OUTSIDE the repository (so nothing
+    is committed unless Claude deliberately places it) and describe them at
+    the end of the request file."""
+    files = job.get("attachments") or []
+    if not files:
+        return ""
+    import base64
+    import hashlib
+    os.makedirs(ATTACH_DIR, exist_ok=True)
+    lines = ["", "ATTACHED FILES (%d) - supplied by the requester for this change:" % len(files)]
+    for a in files:
+        name = os.path.basename(a["filename"])
+        data = base64.b64decode(a["data_b64"])
+        if hashlib.sha256(data).hexdigest() != a["sha256"]:
+            raise RuntimeError("attached file %s did not arrive intact" % name)
+        with open(os.path.join(ATTACH_DIR, name), "wb") as f:
+            f.write(data)
+        lines.append("- %s/%s (%s, %d KB)" % (ATTACH_DIR, name, a["content_type"], (a["size"] + 1023) // 1024))
+    lines += ["Look at each file (the Read tool shows images). Images or documents meant for the website must be copied",
+              "into frontend/public/brands/volt/uploads/%s/ with python3 (shutil.copy) and referenced from the page as"
+              % job["ref"].lower(),
+              "/brands/volt/uploads/%s/<file>. Files that only explain the request (screenshots, notes) are not copied."
+              % job["ref"].lower(), ""]
+    return "\n".join(lines)
+
+
 def cmd_next():
     # Presence only (the workflow computes true/false; values never reach here).
     work = api("/volt/dev/runner/next", {"claude_credentials": os.environ.get("HAS_CLAUDE", "") == "true",
@@ -157,7 +187,7 @@ def cmd_next():
             sh("git", "checkout", "-q", "-B", job["branch"], "origin/main")
             if action == "revert":
                 sh("git", "revert", "--no-edit", job["revert_sha"])
-            request = "%s\n\n%s\n" % (job["title"], job["request"])
+            request = "%s\n\n%s\n" % (job["title"], job["request"]) + save_attachments(job)
             with open(os.path.join(TMP, "volt-dev-request.md"), "w") as f:
                 f.write(request)
         except Exception as e:  # noqa: BLE001
@@ -255,7 +285,7 @@ def cmd_finish(claude_outcome):
             with open(blocker_doc, encoding="utf-8") as f:
                 _, marker, reason = f.read().partition("VOLT_IMPLEMENTATION_BLOCKED:")
             if marker:
-                report(jid, status="failed", detail="Implementation blocked: " + reason.strip()[:350])
+                report(jid, status="failed", detail="Implementation blocked: " + reason.strip()[:3000])
                 return
         bad = out_of_scope(files)
         if bad:

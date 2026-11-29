@@ -34,7 +34,7 @@ Both hold the recruiter's stable database id, never a typed name.
 
 from datetime import datetime
 
-from sqlalchemy import (
+from sqlalchemy import (LargeBinary, 
     Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, String, Text,
     UniqueConstraint,
 )
@@ -437,6 +437,25 @@ class VoltDevEvent(Base):
     action = Column(String, nullable=False)
     status = Column(String, nullable=True)
     detail = Column(Text, nullable=True)
+
+
+class VoltDevAttachment(Base):
+    """A file attached to a development request (a photo, logo, screenshot or
+    document). Stored in the database so the GitHub runner can fetch it with
+    the job and Claude can use it - nothing is hosted until a change that uses
+    it is reviewed, merged and deployed."""
+    __tablename__ = "volt_dev_attachments"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    job_id = Column(String, ForeignKey("volt_dev_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    size = Column(Integer, nullable=False)
+    sha256 = Column(String, nullable=False)
+    data = Column(LargeBinary, nullable=False)
+    uploaded_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
 class VoltDevToken(Base):

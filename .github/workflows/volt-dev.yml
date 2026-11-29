@@ -112,6 +112,7 @@ jobs:
             You are Claude, implementing ONE VOLT Marketing development request (${{ steps.next.outputs.job_ref }}).
             It was submitted by one of VOLT's two authorized people through VOLT Operations.
             The request text is in ${{ runner.temp }}/volt-dev-request.md - read it first.
+            If it lists ATTACHED FILES, open each one; they are the requester's photos, logos, screenshots or documents.
 
             RULES (the workflow enforces the scope rule and will discard anything outside it)
             - Change ONLY VOLT Marketing files: app/services/volt/, app/routers/volt_router.py,
