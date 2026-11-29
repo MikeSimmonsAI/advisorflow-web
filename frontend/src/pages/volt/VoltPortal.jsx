@@ -22,7 +22,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import { setVoltToken, useVoltTitle, volt, voltToken } from './voltApi'
 import ApplicationSteps, { DocRow } from './VoltApplication'
 import { ApplyDialog, TalentDialog } from './VoltDialogs'
-import MyApplication, { SupportPage } from './VoltMyApplication'
+import MyApplication, { FiberOnboardingCard, SupportPage } from './VoltMyApplication'
 import './volt.css'
 
 // Referrals are not launching (2026-11-06): any saved invite from an older
@@ -270,7 +270,7 @@ function VoltValues() {
 
 const PROJECT_DETAIL = {
   aca: 'Help connect eligible people with ACA health coverage and guide them toward enrollment assistance. No insurance license required for this outreach role; our team reviews every application.',
-  fiber: 'Talk to homeowners. Sell fiber internet. Close deals. The application asks about your home base, availability, door-to-door experience and coachability; our team reviews every application.',
+  fiber: 'Talk to homeowners. Sell fiber internet. Close deals. Create a VOLT account, then continue to Fiber Sales onboarding.',
 }
 
 // ── Explore pages (approved demo, 2026-11-06) ────────────────────────────────
@@ -317,7 +317,7 @@ function ExploreClose({ p, title, text, applyLabel, onTalent }) {
   )
 }
 
-function FiberOpportunity({ p, onTalent }) {
+function FiberOpportunity({ p, onTalent, me }) {
   // DEV-8: provider-neutral "Fiber D2D Sales". No provider, pay, benefit or
   // employment claims; applicants apply to VOLT Marketing.
   const todo = ['Go door to door and talk to homeowners about fiber internet.',
@@ -338,6 +338,7 @@ function FiberOpportunity({ p, onTalent }) {
         text="Talk to homeowners. Sell fiber internet. Close deals. If you’re good with people and can stay on your feet, this could be a fit."
         applyLabel="Apply now →" />
       <div className="v-page">
+        {me?.has_profile && <FiberOnboardingCard me={me} />}
         <Pillar id="work" eyebrow="Built for people who can sell" title="What you’ll do">
           <p>This is a field sales role. You’ll be talking to people face to face, not sitting behind a desk.</p>
           <List items={todo} />
@@ -345,9 +346,9 @@ function FiberOpportunity({ p, onTalent }) {
         <Pillar id="who" eyebrow="Who we’re looking for" title="Think you’d be good at it?">
           <List items={who} />
         </Pillar>
-        <ExploreClose p={p} onTalent={onTalent} applyLabel="Start application →"
+        <ExploreClose p={p} onTalent={onTalent} applyLabel="Apply now →"
           title={{ h2: 'Put your name in.' }}
-          text={['We’ll review your application and reach out about next steps. Discuss location, schedule, transportation and compensation with your recruiter before committing.']} />
+          text={['Create a VOLT account, then finish with Fiber Sales onboarding. Discuss location, schedule, transportation and compensation with your recruiter before committing.']} />
         <VoltValues />
         <Link to="/volt" className="v-btn v-btn--line v-btn--sm">← All opportunities</Link>
       </div>
@@ -390,11 +391,11 @@ function AcaOpportunity({ p, onTalent }) {
   )
 }
 
-function ProjectPage({ portal, onTalent }) {
+function ProjectPage({ portal, onTalent, me }) {
   const { projectKey } = useParams()
   const p = [...portal.open_projects, ...portal.past_projects].find((x) => x.key === projectKey)
   if (!p) return <Navigate to="/volt" replace />
-  if (p.key === 'fiber') return <FiberOpportunity p={p} onTalent={onTalent} />
+  if (p.key === 'fiber') return <FiberOpportunity p={p} onTalent={onTalent} me={me} />
   if (p.key === 'aca') return <AcaOpportunity p={p} onTalent={onTalent} />
   return (
     <div className="v-page" style={{ maxWidth: 720 }}>
@@ -441,7 +442,8 @@ function Apply({ portal, me, reload }) {
   const navigate = useNavigate()
   const project = [...portal.open_projects, ...portal.past_projects].find((p) => p.key === projectKey)
   const signedIn = !!voltToken()
-  const existing = me?.applications?.find((a) => a.project?.key === projectKey)
+  const accountOnly = projectKey === 'fiber'          // DEV-11: no VOLT application, only an account
+  const existing = accountOnly ? null : me?.applications?.find((a) => a.project?.key === projectKey)
   const [v, setV] = useState({})
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
@@ -459,6 +461,15 @@ function Apply({ portal, me, reload }) {
   }
   if (existing) return <Loading />
   const hasProfile = !!me?.has_profile
+  if (accountOnly && hasProfile) {
+    return (
+      <div className="v-page" style={{ maxWidth: 640 }}>
+        <span className="v-mono">{project.short_name}</span>
+        <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 10px' }}>You're signed in to VOLT.</h2>
+        <FiberOnboardingCard me={me} />
+      </div>
+    )
+  }
 
   async function submit(e) {
     e.preventDefault()
@@ -466,6 +477,13 @@ function Apply({ portal, me, reload }) {
     setBusy(true)
     try {
       let appId
+      if (accountOnly) {
+        // Account only: no application is created.
+        if (signedIn) await volt.createProfile({ ...v, project_key: projectKey })
+        else { const r = await volt.register({ ...v, project_key: projectKey }); setVoltToken(r.access_token) }
+        await reload()
+        return
+      }
       if (hasProfile) {
         const a = await volt.startApplication({ project_key: projectKey })
         appId = a.id
@@ -488,8 +506,9 @@ function Apply({ portal, me, reload }) {
   return (
     <div className="v-page" style={{ maxWidth: 640 }}>
       <span className="v-mono">{project.short_name}</span>
-      <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 6px' }}>{hasProfile ? 'Apply to ' + project.name : 'Register & Apply'}</h2>
-      {hasProfile
+      <h2 style={{ fontSize: 30, letterSpacing: '-.04em', margin: '4px 0 6px' }}>{accountOnly ? 'Create your VOLT account' : hasProfile ? 'Apply to ' + project.name : 'Register & Apply'}</h2>
+      {accountOnly ? <p className="v-muted">Sign up to VOLT, then continue straight to Fiber Sales onboarding. There is no VOLT application to fill out.</p>
+        : hasProfile
         ? <p className="v-muted">You will use your existing VOLT profile.</p>
         : <p className="v-muted">One profile for every VOLT opportunity. Each application gets its own reference.</p>}
       <form className="v-form v-panel" onSubmit={submit} noValidate style={{ marginTop: 14 }}>
@@ -497,7 +516,7 @@ function Apply({ portal, me, reload }) {
         {exists ? (
           <Alert>This email already has an account. <Link to={`/volt/sign-in?next=/volt/apply/${projectKey}`}>Sign in to continue</Link> or <Link to="/forgot-password?next=/volt/sign-in">reset your password</Link>.</Alert>
         ) : <Alert>{err && !Object.keys(errs).length ? err : (Object.keys(errs).length ? 'Please fix the highlighted fields.' : '')}</Alert>}
-        <button className="v-btn v-btn--red" type="submit" disabled={busy}>{busy ? 'Saving…' : hasProfile ? 'Start application →' : signedIn ? 'Create profile & start →' : 'Create account & start →'}</button>
+        <button className="v-btn v-btn--red" type="submit" disabled={busy}>{busy ? 'Saving…' : accountOnly ? 'Create account & continue →' : hasProfile ? 'Start application →' : signedIn ? 'Create profile & start →' : 'Create account & start →'}</button>
         {!signedIn && <p className="v-small">Already registered? <Link to={`/volt/sign-in?next=/volt/apply/${projectKey}`}>Sign in</Link></p>}
       </form>
     </div>
@@ -635,7 +654,7 @@ export default function VoltPortal() {
     <Shell signedIn={signedIn} onSignOut={signOut} showApply={showApply} onApply={openApply} onTalent={openTalent}>
       <Routes>
         <Route index element={<Home portal={portal} signedIn={signedIn} onApply={openApply} onTalent={openTalent} />} />
-        <Route path="projects/:projectKey" element={<ProjectPage portal={portal} onTalent={openTalent} />} />
+        <Route path="projects/:projectKey" element={<ProjectPage portal={portal} onTalent={openTalent} me={me} />} />
         <Route path="apply/:projectKey" element={<Apply portal={portal} me={me} reload={reload} />} />
         <Route path="sign-in" element={<SignIn reload={reload} />} />
         <Route path="me" element={needAuth(<MyApplication me={me} reload={reload} portal={portal} />)} />

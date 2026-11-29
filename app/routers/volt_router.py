@@ -94,7 +94,7 @@ def register(request: Request, slug: str, body: Dict[str, Any] = Body(...), db: 
     row = mail.on_registered(db, prog, rep, app)
     db.commit()
     out = {"access_token": _token(db, user, request), "token_type": "bearer", "rep": C.public_rep(rep),
-           "application_id": app.id}
+           "application_id": app.id if app else None}
     task = BackgroundTask(mail.flush_in_background, [row.id]) if row is not None and row.state == "queued" else None
     return JSONResponse(out, background=task)
 
@@ -160,8 +160,6 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
     app_dicts = [core.application_dict(db, prog, rep, a) for a in apps]
     for d, a in zip(app_dicts, apps):
         d["zoom"] = _zoom_state(db, a)
-        if fiber_onboarding.is_fiber(db, a):
-            d["fiber_onboarding"] = fiber_onboarding.applicant_state(db, a)
     profile_docs = core.requirements(db, prog, rep, None)
     doc_requests = [dict(d, scope="Profile") for d in profile_docs if d["state"] in ("requested", "replace")]
     for a in app_dicts:
@@ -172,6 +170,7 @@ def me(slug: str, db: Session = Depends(get_db), user: User = Depends(get_curren
             "hiring": hiring.profile_dict(rep), "hiring_missing": hiring.missing_profile(rep),
             "availability_options": hiring.AVAILABILITY,
             "applications": app_dicts,
+            "fiber_onboarding": fiber_onboarding.applicant_state(db, rep),
             "profile_documents": profile_docs, "document_requests": doc_requests,
             "sessions": sessions.for_rep(db, rep),
             "updates": _updates(db, prog, rep, apps),
@@ -235,7 +234,7 @@ def create_profile(slug: str, body: Dict[str, Any] = Body(...), db: Session = De
     prog = C.program_by_slug(db, slug)
     rep, app = core.create_profile_for_user(db, prog, user, body)
     db.commit()
-    return {"rep": C.public_rep(rep), "application_id": app.id}
+    return {"rep": C.public_rep(rep), "application_id": app.id if app else None}
 
 
 @rep_router.patch("/{slug}/profile")
@@ -267,18 +266,15 @@ def start_app(slug: str, body: Dict[str, Any] = Body(...), db: Session = Depends
     return core.application_dict(db, prog, rep, app)
 
 
-@rep_router.post("/{slug}/applications/{app_id}/fiber-onboarding/click")
+@rep_router.post("/{slug}/fiber-onboarding/click")
 @limiter.limit("30/minute")
-def fiber_onboarding_click(request: Request, slug: str, app_id: str, db: Session = Depends(get_db),
+def fiber_onboarding_click(request: Request, slug: str, db: Session = Depends(get_db),
                            user: User = Depends(get_current_user)):
-    """Record the click server-side, then hand back the Fiber Sales link. Only
-    this explicit button press calls it, so loading or refreshing the
-    dashboard never counts."""
+    """Record the click server-side for the signed-in VOLT account, then hand
+    back the Fiber Sales link. No VOLT application is needed. Only this
+    explicit button press calls it, so loading the dashboard never counts."""
     prog, rep = _me(db, slug, user)
-    a = db.get(VoltApplication, app_id)
-    if a is None or rep is None or a.rep_serial != _need_rep(rep).serial or not fiber_onboarding.is_fiber(db, a):
-        raise HTTPException(status_code=404, detail="Application not found.")
-    out = fiber_onboarding.record_click(db, prog, rep, user, a)
+    out = fiber_onboarding.record_click(db, prog, _need_rep(rep), user)
     db.commit()
     return out
 
@@ -1057,18 +1053,31 @@ def ops_fiber_onboarding(org_id: str, include_test: bool = False, q: str = "", d
     return fiber_onboarding.tracker(db, org_id, include_test=include_test, q=q)
 
 
-@ops_router.post("/{org_id}/fiber-onboarding/{app_id}/verification")
-def ops_fiber_onboarding_verify(org_id: str, app_id: str, body: Dict[str, Any] = Body(...),
-                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def _verify_fiber(db, user, org_id, rep, body):
     prog, _ = _staff(db, user, org_id, write=True)
+    if not isinstance(body.get("verified"), bool):
+        raise HTTPException(status_code=422, detail="Say whether onboarding is confirmed (verified: true or false).")
+    out = fiber_onboarding.set_verification(db, prog, user, rep, body["verified"], body.get("note"))
+    db.commit()
+    return out
+
+
+@ops_router.post("/{org_id}/fiber-onboarding/rep/{serial}/verification")
+def ops_fiber_onboarding_verify(org_id: str, serial: str, body: Dict[str, Any] = Body(...),
+                                db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    _staff(db, user, org_id, write=True)
+    return _verify_fiber(db, user, org_id, _rep_in(db, org_id, serial), body)
+
+
+@ops_router.post("/{org_id}/fiber-onboarding/{app_id}/verification")
+def ops_fiber_onboarding_verify_legacy(org_id: str, app_id: str, body: Dict[str, Any] = Body(...),
+                                       db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """DEV-9 address (a Fiber application id); resolves to the same account record."""
+    _staff(db, user, org_id, write=True)
     a = _app_in(db, org_id, app_id)
     if not fiber_onboarding.is_fiber(db, a):
         raise HTTPException(status_code=404, detail="Application not found.")
-    if not isinstance(body.get("verified"), bool):
-        raise HTTPException(status_code=422, detail="Say whether onboarding is confirmed (verified: true or false).")
-    out = fiber_onboarding.set_verification(db, prog, user, a, body["verified"], body.get("note"))
-    db.commit()
-    return out
+    return _verify_fiber(db, user, org_id, _rep_in(db, org_id, a.rep_serial), body)
 
 
 # ═════════════════════════════════════════════════════════ CONSUMER LEADS ═══
