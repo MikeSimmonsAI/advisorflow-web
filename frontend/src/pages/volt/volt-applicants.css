@@ -1,0 +1,136 @@
+/* VOLT Applicants workspace + campaigns (2026-11-28). Red/black brand on a
+   light content area; tables become cards on phones. */
+.va { padding: 8px 0 32px; }
+.va-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin: 8px 0 18px; }
+.va-h1 { font-size: 34px; letter-spacing: -.04em; margin: 0; }
+.va-sub { margin: 4px 0 0; color: var(--v-soft); font-size: 17px; }
+.volt .va-cta { font-size: 17px; padding: 12px 22px; }
+
+.va-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.va-tile { display: flex; gap: 12px; align-items: center; border: 1px solid var(--v-line); border-radius: 12px; padding: 14px;
+  background: var(--v-white); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.va-tile:hover { border-color: var(--v-red); }
+.va-tile--flat { cursor: default; }
+.va-tile--flat:hover { border-color: var(--v-line); }
+.va-tile-i { width: 44px; height: 44px; border-radius: 10px; background: var(--v-red-tint); color: var(--v-red); display: grid; place-items: center; font-size: 20px; flex: none; }
+.va-tile-l { display: block; font-size: 14px; }
+.va-tile b { display: block; font-size: 28px; letter-spacing: -.03em; line-height: 1.1; }
+
+.va-views { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.va-chip { border: 1px solid var(--v-line); background: #f3f3f4; color: var(--v-ink); border-radius: 10px; padding: 9px 14px; font: inherit; font-size: 15px; cursor: pointer; }
+.va-chip.is-on { background: var(--v-red); border-color: var(--v-red); color: var(--v-white); font-weight: 700; }
+.va-chip:focus-visible, .va-tile:focus-visible, .va-name:focus-visible, .va-sort:focus-visible, .va-act:focus-visible { outline: 3px solid var(--v-red-hot); outline-offset: 2px; }
+
+.va-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.va-filters select, .va-search { border: 1px solid var(--v-line); border-radius: 8px; padding: 10px 12px; font: inherit; background: var(--v-white); min-height: 44px; }
+.volt .va-filters select { width: auto; flex: 0 1 200px; }
+.volt .va-search { width: auto; flex: 1 1 280px; }
+.volt .va-test { width: auto; }
+.va-test { font-size: 14px; }
+
+.va-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--v-line); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; background: #fafafa; }
+.va-bulk-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.va-table-wrap { border: 1px solid var(--v-line); border-radius: 12px; overflow-x: auto; background: var(--v-white); }
+.va-table { width: 100%; border-collapse: collapse; }
+.va-table th { text-align: left; font-size: 14px; padding: 12px 10px; background: #f6f6f7; border-bottom: 1px solid var(--v-line); white-space: nowrap; }
+.va-table td { padding: 14px 10px; border-bottom: 1px solid var(--v-line); vertical-align: top; }
+.va-table tr.is-picked td { background: #fff7f8; }
+.va-cb { width: 36px; }
+.va-cb input { width: 20px; height: 20px; accent-color: var(--v-red); }
+.va-sort { background: none; border: 0; font: inherit; font-weight: 700; cursor: pointer; padding: 0; color: inherit; }
+.va-name { background: none; border: 0; padding: 0; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer; color: var(--v-ink); text-align: left; }
+.va-name:hover { color: var(--v-red); text-decoration: underline; }
+.va-meta { display: block; font-size: 13px; color: var(--v-soft); }
+.va-flags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.va-small { font-size: 14px; }
+.va-proj { font-weight: 600; }
+.va-proj-stage + .va-proj-stage { margin-top: 4px; }
+.va-unassigned { color: var(--v-red); font-weight: 700; }
+.va-overdue { color: var(--v-red); font-weight: 800; }
+.va-today { color: #8a5a00; font-weight: 700; }
+.va-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 14px 0; }
+
+/* stage chips: text always says the stage; color only reinforces it */
+.va-stage { display: inline-block; border-radius: 8px; padding: 4px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; background: #eef0f3; color: #2b2f36; }
+.va-stage--new_signup { background: #e6efff; color: #173c8a; }
+.va-stage--incomplete, .va-stage--update_requested { background: #f1f1f1; color: #3a3a3a; }
+.va-stage--missing_documents { background: #fff3cd; color: #6b4b00; }
+.va-stage--in_review { background: #eef0f3; color: #2b2f36; }
+.va-stage--interview_ready, .va-stage--onboarding, .va-stage--ready_to_start { background: #e3f6e8; color: #145a2a; }
+.va-stage--invited, .va-stage--interview_booked, .va-stage--interviewed { background: #efe8ff; color: #45228a; }
+.va-stage--started { background: var(--v-black); color: var(--v-white); }
+.va-stage--closed { background: var(--v-white); color: var(--v-soft); border: 1px solid var(--v-line); }
+.va-camp--active { background: #e3f6e8; color: #145a2a; }
+.va-camp--paused { background: #fff3cd; color: #6b4b00; }
+.va-camp--draft { background: #eef0f3; }
+.va-camp--canceled { background: var(--v-white); border: 1px solid var(--v-line); }
+
+/* person drawer */
+.volt .va-drawer { width: min(520px, 100vw); border-left: 5px solid var(--v-red); }
+.va-dhead { display: flex; justify-content: space-between; gap: 10px; }
+.va-dhead h2 { font-size: 28px; letter-spacing: -.03em; margin: 0; }
+.va-rep { font-size: 16px; color: var(--v-soft); margin-left: 6px; }
+.va-x { background: none; border: 0; font-size: 32px; line-height: 1; cursor: pointer; min-width: 44px; min-height: 44px; }
+.va-dchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.va-dchip { background: #e6efff; color: #173c8a; border-radius: 8px; padding: 4px 10px; font-weight: 700; font-size: 14px; }
+.va-contact { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 6px; }
+.va-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 4px; }
+.va-act { display: flex; align-items: center; justify-content: center; gap: 6px; border: 1.5px solid var(--v-red); border-radius: 8px; background: var(--v-white);
+  color: var(--v-red); font: inherit; font-weight: 700; min-height: 44px; text-decoration: none; cursor: pointer; }
+.va-act:disabled { border-color: var(--v-line); color: var(--v-soft); cursor: not-allowed; }
+.va-sec { border-top: 1px solid var(--v-line); padding: 14px 0; }
+.va-sec h3 { font-size: 19px; margin: 0 0 10px; }
+.va-sec h4 { font-size: 15px; margin: 12px 0 6px; }
+.va-dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin: 0 0 12px; }
+.va-dl dt { color: var(--v-soft); }
+.va-dl dd { margin: 0; }
+.va-form { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.va-form select, .va-form input, .va-outcome select, .va-outcome input, .va-note-new textarea, .va-note-new input,
+.va-comp-form input, .va-comp-form select, .va-comp-form textarea { border: 1px solid var(--v-line); border-radius: 8px; padding: 9px 10px; font: inherit; width: 100%; box-sizing: border-box; }
+.volt .va-save { width: 100%; font-size: 17px; min-height: 48px; }
+.va-ready, .va-docs, .va-tasks, .va-convo, .va-activity, .va-excl { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.va-ready li.is-done span[aria-hidden] { color: #1e7a3a; }
+.va-outcome { border: 1px dashed var(--v-line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; margin: 8px 0; }
+.va-note-new { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.va-note { border-left: 3px solid var(--v-red); padding: 4px 10px; margin: 8px 0; }
+.va-note p { margin: 0 0 4px; white-space: pre-wrap; }
+.va-convo li { border-left: 3px solid var(--v-line); padding: 4px 10px; }
+.va-convo li.va-convo--reply_in { border-left-color: var(--v-red); }
+.va-activity li { border-left: 3px solid var(--v-red); padding: 2px 10px; }
+
+/* composer */
+.va-comp-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.va-comp-form { display: grid; gap: 12px; }
+.va-comp-preview { position: sticky; top: 12px; display: grid; gap: 12px; }
+.va-two { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.va-two > label { flex: 1 1 180px; }
+.va-step { display: grid; gap: 6px; border: 1px solid var(--v-line); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+.va-days { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.va-big { font-size: 20px; margin: 0; }
+.va-big b { font-size: 30px; color: var(--v-red); }
+.va-frame { width: 100%; height: 360px; border: 1px solid var(--v-line); border-radius: 8px; background: var(--v-white); }
+.volt .va-launch { width: 100%; font-size: 18px; min-height: 52px; }
+.va-pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; }
+
+@media (max-width: 860px) {
+  .va-comp-grid { grid-template-columns: 1fr; }
+  .va-comp-preview { position: static; }
+}
+@media (max-width: 680px) {
+  .va-top { flex-direction: column; }
+  .volt .va-cta { width: 100%; text-align: center; }
+  .va-h1 { font-size: 28px; }
+  .va-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .va-views { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .va-chip { white-space: nowrap; }
+  .volt .va-filters select { flex: 1 1 45%; }
+  .va-table-wrap { border: 0; background: transparent; }
+  .va-table thead { display: none; }
+  .va-table, .va-table tbody, .va-table tr, .va-table td { display: block; }
+  .va-table tr { border: 1px solid var(--v-line); border-radius: 12px; margin-bottom: 10px; padding: 8px 10px 8px 44px; position: relative; background: var(--v-white); }
+  .va-table td { border: 0; padding: 4px 0; }
+  .va-table td.va-cb { position: absolute; left: 12px; top: 14px; width: auto; }
+  .va-actions { grid-template-columns: repeat(3, 1fr); }
+  .va-dl { grid-template-columns: 1fr; }
+}

@@ -792,6 +792,13 @@ def run_all(db: Session) -> Dict[str, Any]:
             db.rollback()
             log.exception("VOLT mailbox poll failed")
     try:
+        from app.services.volt import campaigns as _campaigns
+        out["volt_campaigns"] = _campaigns.tick(db)
+        db.commit()
+    except Exception:  # noqa: BLE001 - never stop the mailbox pass
+        db.rollback()
+        log.exception("VOLT campaign pass failed")
+    try:
         out["volt_retried"] = retry_due(db)
     except Exception:  # noqa: BLE001
         db.rollback()

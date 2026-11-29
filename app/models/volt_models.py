@@ -562,3 +562,123 @@ class VoltExportPreset(Base):
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     name = Column(String(80), primary_key=True)
     columns = Column(Text, nullable=False)
+
+
+# ── Applicants workspace (2026-11-28) ───────────────────────────────────────
+# Work on a PERSON (one volt_reps row) across their project applications:
+# who on staff owns them, what happens next, notes, onboarding tasks,
+# recruiting email opt-outs and campaigns. New tables only; existing rows
+# (REP IDs, applications, documents, sessions) are read, never rewritten.
+
+class VoltApplicantWork(Base):
+    """Owner and next action for one person. No row = unassigned, no next action."""
+    __tablename__ = "volt_applicant_work"
+
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    rep_serial = Column(Integer, ForeignKey("volt_reps.serial", ondelete="CASCADE"), primary_key=True)
+    assigned_user_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    next_action = Column(String, nullable=True)                 # key from applicants.NEXT_ACTIONS
+    next_action_note = Column(Text, nullable=True)
+    next_action_due = Column(Date, nullable=True)               # calendar date (Central)
+    last_contact_at = Column(DateTime, nullable=True)           # a call/text staff logged by hand
+    last_contact_note = Column(String, nullable=True)
+    seen_inbound_at = Column(DateTime, nullable=True)           # replies up to here are "read"
+    updated_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class VoltApplicantNote(Base):
+    __tablename__ = "volt_applicant_notes"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    rep_serial = Column(Integer, ForeignKey("volt_reps.serial", ondelete="CASCADE"), nullable=False, index=True)
+    author_user_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class VoltOnboardingTask(Base):
+    """One onboarding step for one application. A person is "ready to start"
+    only when every task on that application is done."""
+    __tablename__ = "volt_onboarding_tasks"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    application_id = Column(String, ForeignKey("volt_applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    rep_serial = Column(Integer, ForeignKey("volt_reps.serial", ondelete="CASCADE"), nullable=False, index=True)
+    label = Column(String, nullable=False)
+    done_at = Column(DateTime, nullable=True)
+    done_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class VoltInterviewOutcome(Base):
+    """What staff decided after an interview, for one application."""
+    __tablename__ = "volt_interview_outcomes"
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    application_id = Column(String, ForeignKey("volt_applications.id", ondelete="CASCADE"), nullable=False, index=True)
+    rep_serial = Column(Integer, ForeignKey("volt_reps.serial", ondelete="CASCADE"), nullable=False, index=True)
+    outcome = Column(String, nullable=False)                    # move_forward | not_moving_forward | no_show
+    note = Column(Text, nullable=True)
+    recorded_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    recorded_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class VoltContactPreference(Base):
+    """Recruiting messages a person asked to stop. Campaigns never send on a
+    channel the person opted out of."""
+    __tablename__ = "volt_contact_preferences"
+
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    rep_serial = Column(Integer, ForeignKey("volt_reps.serial", ondelete="CASCADE"), primary_key=True)
+    email_opt_out_at = Column(DateTime, nullable=True)
+    email_opt_out_source = Column(String, nullable=True)        # link | reply | staff
+    sms_opt_out_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class VoltCampaign(Base):
+    __tablename__ = "volt_campaigns"
+    __table_args__ = (UniqueConstraint("organization_id", "launch_key", name="uq_volt_campaign_launch"),)
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    purpose = Column(String, nullable=False)                    # applicants.PURPOSES key
+    channel = Column(String, nullable=False, default="email")
+    audience = Column(Text, nullable=False)                     # JSON: {"mode": "people"|"view", ...}
+    steps = Column(Text, nullable=False)                        # JSON [{"delay_hours", "subject", "body"}]
+    send_window = Column(Text, nullable=False)                  # JSON {"start": 9, "end": 18, "days": [0..6], "tz"}
+    project_key = Column(String, nullable=True)                 # which application the links point at
+    session_id = Column(String, ForeignKey("volt_sessions.id", ondelete="SET NULL"), nullable=True)
+    status = Column(String, nullable=False, default="draft")    # draft | active | paused | completed | canceled
+    launch_key = Column(String, nullable=True)
+    created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    launched_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    launched_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class VoltCampaignRecipient(Base):
+    __tablename__ = "volt_campaign_recipients"
+    __table_args__ = (UniqueConstraint("campaign_id", "rep_serial", name="uq_volt_campaign_person"),)
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    campaign_id = Column(String, ForeignKey("volt_campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    rep_serial = Column(Integer, ForeignKey("volt_reps.serial", ondelete="CASCADE"), nullable=False, index=True)
+    application_id = Column(String, ForeignKey("volt_applications.id", ondelete="SET NULL"), nullable=True)
+    state = Column(String, nullable=False, default="active")    # active | paused_reply | completed | stopped | finished
+    state_reason = Column(String, nullable=True)
+    next_step = Column(Integer, nullable=False, default=0)
+    next_send_at = Column(DateTime, nullable=True)
+    enrolled_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    replied_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+

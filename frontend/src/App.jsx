@@ -138,6 +138,7 @@ const ConsumerLeadsWorkspace = lazyPage(() => import('./pages/volt/ConsumerLeads
 const ConsumerSite = lazyPage(() => import('./pages/volt/ConsumerSite'))
 const ConsumerPrivacy = lazyPage(() => import('./pages/volt/ConsumerSite').then((m) => ({ default: m.ConsumerPrivacy })))
 const VoltDevConnect = lazyPage(() => import('./pages/volt/VoltDevConnect'))
+const VoltOptOut = lazyPage(() => import('./pages/volt/VoltApplicants').then((m) => ({ default: m.VoltOptOut })))
 const RoofingMission = lazyPage(() => import('./pages/roofing/MissionControl'))
 const RoofingQueue = lazyPage(() => import('./pages/roofing/WorkQueue'))
 const RoofingConversations = lazyPage(() => import('./pages/roofing/Conversations'))
@@ -1599,6 +1600,7 @@ export default function App() {
         {/* CONSUMER LEADS public website (V4): its own page, outside the VOLT recruiting portal shell. */}
         <Route path="/volt/check-coverage" element={<ConsumerSite />} />
         <Route path="/volt/check-coverage/privacy" element={<ConsumerPrivacy />} />
+        <Route path="/volt/optout/:slug" element={<VoltOptOut />} />
         <Route path="/volt/*" element={<VoltPortal />} />
         {/* VOLT OPERATIONS: staff via Program Access; /volt/ops/* re-checks authority on every request. */}
         <Route path="/volt-ops/:orgId/*" element={<ProtectedRoute bare><VoltOps /></ProtectedRoute>} />
