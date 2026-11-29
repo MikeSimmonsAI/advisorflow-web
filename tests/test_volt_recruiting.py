@@ -129,7 +129,7 @@ def _complete(c, tok, app_id):
 
 def test_public_portal_two_open_projects_and_midterms_closed(volt):
     r = volt["c"].get("/volt/public/%s" % SLUG).json()
-    assert [p["name"] for p in r["open_projects"]] == ["ACA Healthcare Outreach", "T-Mobile D2D Fiber Sales"]
+    assert [p["name"] for p in r["open_projects"]] == ["ACA Healthcare Outreach", "Fiber D2D Sales"]
     assert "insurance" not in json.dumps(r["open_projects"][0]).lower()
     assert "Obamacare" not in json.dumps(r)
     assert [p["name"] for p in r["past_projects"]] == ["Midterms Flyer Distribution"]
@@ -692,7 +692,7 @@ def test_corrections_rename_existing_rows_keep_ids_and_never_clobber_staff_edits
     assert (aca.id, fib.id) == ids
     assert aca.name == "ACA Healthcare Outreach" and aca.short_name == "ACA Healthcare Outreach"
     assert "insurance" not in aca.question.lower()
-    assert fib.name == "T-Mobile D2D Fiber Sales" and fib.short_name == "T-Mobile D2D Fiber"
+    assert fib.name == "Fiber D2D Sales" and fib.short_name == "Fiber D2D Sales"
     assert fib.summary == "STAFF EDITED SUMMARY"            # staff edit untouched
     assert json.loads(aca.required_docs) == [] and json.loads(fib.required_docs) == []
     assert "fiber.summary" not in changed and "aca.name" in changed
@@ -1019,7 +1019,7 @@ def test_aca_outreach_correction_from_second_names_and_staff_edits_kept(db_sessi
                       summary="Health insurance outreach", status="open", required_docs="[]",
                       question="What experience do you have with ACA health insurance?")
     fib = VoltProject(organization_id=org.id, key="fiber", name="T-Mobile D2D Fiber Sales", short_name="T-Mobile D2D Fiber",
-                      status="open", required_docs="[]", question="Fiber question")
+                      summary="Traveling door-to-door fiber sales", status="open", required_docs="[]", question="Fiber question")
     db.add_all([aca, fib])
     db.commit()
     before_fiber = (fib.name, fib.short_name, fib.summary, fib.question)
@@ -1030,7 +1030,9 @@ def test_aca_outreach_correction_from_second_names_and_staff_edits_kept(db_sessi
     assert aca.name == "ACA Healthcare Outreach" and aca.short_name == "ACA Navigators"   # staff edit kept
     assert aca.summary == "Healthcare outreach and enrollment assistance"
     assert "aca.short_name" not in changed and {"aca.name", "aca.summary", "aca.question"} <= set(changed)
-    assert (fib.name, fib.short_name, fib.summary, fib.question) == before_fiber
+    # DEV-8: only the display labels move to "Fiber D2D Sales"; the staff-edited question stays.
+    assert (fib.name, fib.short_name, fib.summary, fib.question) == (
+        "Fiber D2D Sales", "Fiber D2D Sales", "Door-to-door fiber internet sales", before_fiber[3])
     assert S._apply_corrections(db, org.id) == []
 
 
@@ -1041,7 +1043,9 @@ def test_fiber_questions_unchanged_and_no_license_question_for_aca():
     if main_src:                                   # Fiber's questions are byte-for-byte what main had
         ns = {}
         exec(compile(main_src, "hiring_main", "exec"), ns)
-        assert ns["PROJECT_QUESTIONS"]["fiber"] == hiring.PROJECT_QUESTIONS["fiber"]
+        # DEV-8 reworded two labels (no "traveling"); the fields themselves are unchanged.
+        strip = lambda qs: [{k: v for k, v in q.items() if k != "label"} for q in qs]
+        assert strip(ns["PROJECT_QUESTIONS"]["fiber"]) == strip(hiring.PROJECT_QUESTIONS["fiber"])
     asked = [q for q in hiring.PROJECT_QUESTIONS["aca"] if not q.get("legacy")]
     assert [q["key"] for q in asked] == ["outreach_experience", "relevant_experience", "comfortable_explaining", "languages"]
     assert [q["key"] for q in asked if q.get("required")] == ["outreach_experience", "comfortable_explaining", "languages"]
