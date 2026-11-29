@@ -1,5 +1,4 @@
 import { VOLT_SUPPORT_EMAIL } from '../../utils/voltDomain'
-import { VOLT_IMAGES } from './voltImages'
 /* VOLT MARKETING - public applicant portal and rep dashboard (#535).
  *
  * /volt                      open opportunities, Register & Apply, Sign In
@@ -42,7 +41,7 @@ export function Wordmark({ to = '/volt' }) {
 
 function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) {
   const { pathname } = useLocation()
-  const fullWidth = /^\/volt\/projects\/fiber\/?$/.test(pathname)
+  const fullWidth = /^\/volt(\/projects\/(fiber|aca))?\/?$/.test(pathname)
   return (
     <div className={`volt volt--glass${showApply ? ' volt--applybar' : ''}`}>
       <header className="v-head v-head--sticky">
@@ -85,23 +84,6 @@ function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) 
   )
 }
 
-function HeroArt() {
-  const rings = []
-  for (let i = 0; i < 18; i += 1) {
-    const r = 12 + i * 11
-    rings.push(<ellipse key={i} cx="230" cy="125" rx={r * 1.5} ry={r * 0.82} transform="rotate(-28 230 125)" fill="none" stroke="#e01933" opacity=".22" />)
-  }
-  return (
-    <div className="v-hero-art" aria-hidden="true">
-      <svg viewBox="0 0 400 245" preserveAspectRatio="xMidYMid slice">
-        {rings}
-        <path d="M46 190 L100 161 155 172 209 110 262 113 315 60" fill="none" stroke="#e01933" strokeWidth="3" strokeDasharray="7 4" />
-        <g fill="#e01933"><circle cx="46" cy="190" r="6" /><circle cx="209" cy="110" r="5" /><circle cx="315" cy="60" r="8" /></g>
-      </svg>
-    </div>
-  )
-}
-
 function Loading({ label = 'Loading' }) {
   return <div className="v-center" role="status" aria-live="polite"><p className="v-mono">{label}…</p></div>
 }
@@ -125,64 +107,80 @@ function Home({ portal, signedIn, onApply, onTalent }) {
     const p = q.get('project')
     if (p && portal.open_projects.some((x) => x.key === p)) navigate(`/volt/apply/${p}`, { replace: true })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const projects = orderedProjects(portal.open_projects)
   return (
-    <>
-      <section className="v-bleed v-phero" aria-labelledby="v-home-title">
-        <div className="v-phero-in">
-          <article>
-            <h1 id="v-home-title">Good people.<br />Big ambition.<br /><span className="v-red">Your next move.</span></h1>
-            <p>Build your skills. Meet your people. Explore what’s next with VOLT.</p>
-            <div className="v-row" style={{ justifyContent: 'flex-start' }}>
-              <button type="button" className="v-btn v-btn--red v-btn--lg" onClick={onApply} data-apply="hero">Apply Now</button>
-              <Link className="v-btn v-btn--ghost v-btn--lg" to="/volt#projects" data-explore-all>Explore Opportunities</Link>
+    <div className="v5" data-v5="home">
+      <section className="v5-hero" aria-labelledby="v-home-title">
+        <div className="v5-wrap v5-hero-grid">
+          <div>
+            <span className="v5-announce">Real opportunities. Real growth.</span>
+            <h1 id="v-home-title" className="v5-title">Your next move <em>starts here.</em></h1>
+            <p className="v5-lede">Explore people-first opportunities with VOLT Marketing. Find the right fit, understand what the work involves, and take your next step with confidence.</p>
+            <div className="v5-actions">
+              <Link className="v5-btn v5-btn--primary" to="/volt#projects" data-explore-all>Explore Opportunities ↗</Link>
+              <Link className="v5-btn v5-btn--outline" to="/volt#why">Why VOLT ↓</Link>
             </div>
-            <p className="v-small" style={{ marginTop: 14 }}>
+            <ul className="v5-trust"><li>Clear next steps</li><li>People-focused work</li><li>Room to grow</li></ul>
+            <p className="v5-signin">
               {signedIn ? <Link to="/volt/me">Go to My Application →</Link> : <>Already applied? <Link to="/volt/sign-in">Sign In</Link> to resume.</>}
             </p>
-          </article>
-          <Photo img={VOLT_IMAGES.hero} className="v-phero-photo" eager data-photo="hero" />
+          </div>
+          <div className="v5-stage" role="img" aria-label="Layered translucent VOLT design: Explore your path. Discover. Connect. Grow.">
+            <span className="v5-stage-lines" aria-hidden="true" />
+            <div className="v5-stage-a" aria-hidden="true"><b>EXPLORE YOUR PATH</b><h3>Work that moves<br />you forward.</h3><p>Two different opportunities.<br />One place to start.</p></div>
+            <div className="v5-stage-b" aria-hidden="true"><strong>Discover. Connect. Grow.</strong><p>See what fits you. We’ll show you how to take the next step.</p></div>
+          </div>
         </div>
-        <p className="v-values-strip" aria-label="VOLT values: Vision, Ownership, Leadership, Tenacity">
-          <span>Vision</span><i aria-hidden="true">/</i><span>Ownership</span><i aria-hidden="true">/</i><span>Leadership</span><i aria-hidden="true">/</i><span>Tenacity</span>
-        </p>
       </section>
 
-      <div className="v-section-head v-section-head--center" id="projects">
-        <h2>Find your <span className="v-red">opportunity.</span></h2>
-      </div>
-      <div className="v-grid2 v-pcards">
-        {orderedProjects(portal.open_projects).map((p) => {
-          const pic = VOLT_IMAGES.cards[p.key]
-          return (
-            <article className={`v-pcard${pic ? '' : ' v-pcard--plain'}`} key={p.key} data-project={p.key}>
-              {pic && <Photo img={pic} className="v-pcard-photo" data-photo={`card-${p.key}`} />}
-              <div className="v-pcard-body">
-                <span className="v-tag">● Recruiting</span>
-                <h3>{p.name}</h3>
-                <p>{CARD[p.key]?.line || CARD[p.key]?.text || p.summary}</p>
-                <div className="v-row" style={{ justifyContent: 'flex-start' }}>
-                  <Link className="v-btn v-btn--red" to={`/volt/apply/${p.key}`} data-apply-card={p.key}>{signedIn ? 'Apply / resume' : 'Apply Now'}</Link>
-                  <Link className="v-btn v-btn--ghost" to={`/volt/projects/${p.key}`} data-explore={p.key}>Explore</Link>
+      <section className="v5-section v5-soft" id="projects" aria-labelledby="v5-opps-title">
+        <div className="v5-wrap">
+          <div className="v5-top">
+            <div><span className="v5-eyebrow">Choose your opportunity</span><h2 id="v5-opps-title" className="v5-h2">Find work that <span className="v5-red">fits you.</span></h2></div>
+            <p className="v5-desc">Two different paths, each with a clear overview so you can decide before applying.</p>
+          </div>
+          <div className="v5-tiles">
+            {projects.map((p) => (
+              <article className={`v5-tile v5-tile--${p.key}`} key={p.key} data-project={p.key}>
+                <span className="v5-tag">{p.key === 'fiber' ? 'Fiber D2D Sales' : p.key === 'aca' ? 'ACA Healthcare Outreach' : p.name}</span>
+                <h3>{TILE[p.key]?.h || p.name}</h3>
+                <p>{TILE[p.key]?.t || p.summary}</p>
+                <div className="v5-tile-actions">
+                  <Link className={`v5-btn ${p.key === 'aca' ? 'v5-btn--black' : 'v5-btn--primary'}`} to={`/volt/projects/${p.key}`} data-explore={p.key}>{TILE[p.key]?.cta || 'Explore'} ↗</Link>
+                  <Link className="v5-link" to={`/volt/apply/${p.key}`} data-apply-card={p.key}>{signedIn ? 'Apply / resume' : 'Apply Now'}</Link>
                 </div>
-              </div>
-            </article>
-          )
-        })}
-      </div>
-
-      <WhyVolt />
-
-      <section className="v-bleed v-pbanner" aria-label="Work hard. Grow together. Enjoy the journey.">
-        <Photo img={VOLT_IMAGES.banner} className="v-pbanner-photo" data-photo="banner" />
-        <div className="v-pbanner-text">
-          <p>Work hard.<br />Grow together.<br /><span className="v-red">Enjoy the journey.</span></p>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
-      <section className="v-bleed v-pcta" data-closing>
-        <h2>Your next chapter starts here.</h2>
-        <div className="v-row" style={{ justifyContent: 'center' }}>
-          <button type="button" className="v-btn v-btn--white v-btn--lg" onClick={onApply} data-apply="closing">Apply Now</button>
-          <button type="button" className="v-btn v-btn--outline-white v-btn--lg" onClick={onTalent} data-talent="section">Get Future Opportunities</button>
+
+      <section className="v5-section" id="why" data-why-volt aria-labelledby="v5-why-title">
+        <div className="v5-wrap">
+          <div className="v5-top">
+            <div><span className="v5-eyebrow">The VOLT difference</span><h2 id="v5-why-title" className="v5-h2">The right opportunity.<br /><span className="v5-red">A clearer path.</span></h2></div>
+            <p className="v5-desc">Straightforward information and a simple path forward, without making you guess what comes next.</p>
+          </div>
+          <ol className="v5-features">
+            {WHY_VOLT.map(([n, label, t, d]) => (
+              <li className="v5-feature" key={n}><span className="v5-num">{n} / {label}</span><h3>{t}</h3><p>{d}</p></li>
+            ))}
+          </ol>
+          <p className="v5-values-line" aria-label="VOLT values: Vision, Ownership, Leadership, Tenacity"><span>Vision</span> / <span>Ownership</span> / <span>Leadership</span> / <span>Tenacity</span></p>
+        </div>
+      </section>
+
+      <section className="v5-band" data-closing aria-labelledby="v5-close-title">
+        <div className="v5-wrap v5-band-grid">
+          <div>
+            <span className="v5-announce">Start with VOLT</span>
+            <h2 id="v5-close-title">Ready to see what’s possible?</h2>
+            <p>Choose an opportunity and learn what comes next.</p>
+          </div>
+          <div className="v5-band-actions">
+            <Link className="v5-btn v5-btn--light" to="/volt#projects">Explore Opportunities ↗</Link>
+            <button type="button" className="v5-btn v5-btn--outline" onClick={onTalent} data-talent="section">Get Future Opportunities</button>
+          </div>
         </div>
       </section>
       {portal.past_projects.map((p) => (
@@ -191,30 +189,13 @@ function Home({ portal, signedIn, onApply, onTalent }) {
           <span className="v-tag v-tag--black">Recruiting closed</span>
         </section>
       ))}
-    </>
+    </div>
   )
 }
 
-// ── Homepage project cards (approved demo copy) ─────────────────────────────
-const CARD = {
-  // ACA Healthcare Outreach (Mike, 2026-11-06): outreach and enrollment
-  // assistance, not insurance sales; no insurance license required.
-  aca: { short: 'ACA', line: 'Connect people with coverage. No license required.',
-    text: 'Help connect eligible people with ACA health coverage and guide them toward enrollment assistance. No insurance license required for this outreach role.',
-    facts: ['Healthcare outreach', 'No license required'] },
-  fiber: { short: 'Fiber', line: 'Talk to homeowners. Sell fiber internet. Close deals.', text: 'A field sales role. You’ll go door to door, talk with homeowners and sell fiber internet.',
-    facts: ['Door-to-door sales', 'Fiber internet'] },
-}
-
-// ── People imagery (src/pages/volt/voltImages.js) ──────────────────────────
-// Intrinsic width/height reserve the space; only the hero loads eagerly.
-function Photo({ img, className, eager = false, ...rest }) {
-  if (!img) return null
-  return (
-    <img className={className} src={img.src} srcSet={img.srcSet} sizes={img.sizes} width={img.width} height={img.height}
-         alt={img.alt} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchpriority={eager ? 'high' : undefined}
-         style={{ objectPosition: img.position }} {...rest} />
-  )
+const TILE = {
+  fiber: { h: 'There’s a market at every door.', t: 'Talk to homeowners, explain fiber options, and build your skills in face-to-face sales.', cta: 'Explore Fiber Sales' },
+  aca: { h: 'Connect people with coverage.', t: 'Help people learn about healthcare coverage options and take their next steps. No insurance license required for this outreach role.', cta: 'Explore ACA Outreach' },
 }
 
 // The approved mockup leads with Fiber D2D Sales, then ACA.
@@ -226,139 +207,135 @@ function orderedProjects(list) {
   })
 }
 
-// ── Why build your future with VOLT? (homepage, Mike 2026-11-06) ───────────
-// Company-wide reasons only. The Fiber reasons (Great markets; Industry-leading
-// people and leadership; Training and development) belong to the Fiber Explore
-// page and are not repeated here; nothing here implies every opportunity
-// involves travel or door-to-door sales.
+// ── Why VOLT (homepage, V5): Discover / Connect / Grow ─────────────────────
+// Company-wide only; nothing implies every opportunity involves travel or
+// door-to-door sales.
 const WHY_VOLT = [
-  ['01', 'Find your opportunity.', 'Explore different projects that fit your ambition and strengths.'],
-  ['02', 'Build toward freedom.', 'Develop experience and confidence that give you more control over your future.'],
-  ['03', 'Grow around driven people.', 'Surround yourself with people who push you to improve and take your next step.'],
+  ['01', 'DISCOVER', 'Understand the work', 'Explore the role and what a typical opportunity involves before making a decision.'],
+  ['02', 'CONNECT', 'Take the next step', 'Follow a clear application or outreach process suited to the opportunity you choose.'],
+  ['03', 'GROW', 'Build useful skills', 'Develop communication, follow-through, and confidence as you gain experience.'],
 ]
 
-function WhyVolt() {
-  return (
-    <section className="v-why v-bleed" id="why" data-why-volt aria-labelledby="v-why-title">
-      <div className="v-why-in">
-      <h2 id="v-why-title">Why build your future with <span className="v-red">VOLT?</span></h2>
-      <ol className="v-why-grid">
-        {WHY_VOLT.map(([n, t, d]) => (
-          <li key={n}><span className="v-why-n" aria-hidden="true">{n}</span><div><h3>{t}</h3><p>{d}</p></div></li>
-        ))}
-      </ol>
-      <p className="v-why-values"><span>Vision</span> / <span>Ownership</span> / <span>Leadership</span> / <span>Tenacity</span></p>
-      <p className="v-why-own">Ownership means freedom, independence and control over your future.</p>
-      <div className="v-why-photos">
-        {VOLT_IMAGES.reasons.map((r, i) => <Photo key={r.src} img={r} className="v-why-photo" data-photo={`reason-${i + 1}`} />)}
-      </div>
-      </div>
-    </section>
-  )
-}
-
-// ── What VOLT stands for (both Explore pages; approved demo) ─────────────────
+// ── ACA Explore (V5 design) ──────────────────────────────────────────────────
+// Outreach, not sales. No promise of free care or guaranteed eligibility;
+// outreach workers are not described as licensed or certified assisters and
+// never recommend plans or enroll people. Every Apply Now goes to the real
+// ACA recruitment application at /volt/apply/aca.
 const VOLT_VALUES = [
-  ['V', 'Vision', 'Know what you’re building and where you want to go.'],
-  ['O', 'Ownership', 'Own your future. Build toward greater freedom, independence, and control over the direction of your life.'],
-  ['L', 'Leadership', 'Set the example and help others develop.'],
-  ['T', 'Tenacity', 'Stay disciplined, work through setbacks, and keep improving.'],
+  ['V', 'Vision', 'Know why the work matters.'],
+  ['O', 'Ownership', 'Follow through with care.'],
+  ['L', 'Leadership', 'Set a positive example.'],
+  ['T', 'Tenacity', 'Keep learning and improving.'],
 ]
-
-function VoltValues() {
-  return (
-    <section className="v-values" data-volt-meaning aria-labelledby="v-values-title">
-      <span className="v-eyebrow">The name is the standard</span>
-      <h2 id="v-values-title">What VOLT stands for.</h2>
-      <div className="v-valuegrid">
-        {VOLT_VALUES.map(([l, w, d]) => (
-          <article key={l} data-letter={l}><b aria-hidden="true">{l}</b><h3>{w}</h3><p>{d}</p></article>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-const PROJECT_DETAIL = {
-  aca: 'Help connect eligible people with ACA health coverage and guide them toward enrollment assistance. No insurance license required for this outreach role; our team reviews every application.',
-  fiber: 'Talk to homeowners. Sell fiber internet. Close deals. The application asks about your home base, availability, door-to-door experience and coachability; our team reviews every application.',
-}
-
-// ── Explore pages (approved demo, 2026-11-06) ────────────────────────────────
-// Confirmed terms only. No pay, housing, expense, assignment-length, licensing
-// sponsorship or employment claims; no statistics, named records or
-// testimonials. Applicants apply to VOLT Marketing.
-function ExploreHero({ p, eyebrow, title, text, applyLabel }) {
-  return (
-    <section className="v-hero v-explore-hero">
-      <article>
-        <span className="v-eyebrow">{eyebrow}</span>
-        <h1>{title}</h1>
-        <p>{text}</p>
-        {p.recruiting
-          ? <Link className="v-btn v-btn--red v-btn--lg" to={`/volt/apply/${p.key}`} data-apply="project">{applyLabel}</Link>
-          : <p>This project is no longer accepting applications.</p>}
-      </article>
-      <HeroArt />
-    </section>
-  )
-}
-
-function Pillar({ id, eyebrow, title, children }) {
-  return (
-    <section className="v-pillar" data-pillar={id}>
-      <span className="v-eyebrow">{eyebrow}</span>
-      <h2>{title}</h2>
-      {children}
-    </section>
-  )
-}
-
-function ExploreClose({ p, title, text, applyLabel, onTalent }) {
-  return (
-    <section className="v-talent-band v-talent-band--stack">
-      {title.eyebrow && <span className="v-eyebrow">{title.eyebrow}</span>}
-      <h2>{title.h2}</h2>
-      {text.map((t) => <p key={t}>{t}</p>)}
-      <div className="v-row" style={{ justifyContent: 'flex-start' }}>
-        {p.recruiting && <Link className="v-btn v-btn--red" to={`/volt/apply/${p.key}`} data-apply="close">{applyLabel}</Link>}
-        {onTalent && <button type="button" className="v-btn v-btn--ghost" onClick={onTalent} data-talent="opportunity">Get Future Opportunities</button>}
-      </div>
-    </section>
-  )
-}
+const ACA_STEPS = [
+  ['01', 'Start a conversation', 'Meet people, listen to their questions, and explain the purpose of ACA outreach.'],
+  ['02', 'Share clear information', 'Explain general healthcare coverage options and direct people to appropriate enrollment assistance.'],
+  ['03', 'Support the next step', 'Help interested people connect with qualified assistance and follow the approved outreach process.'],
+]
+const ACA_FIT = [
+  'Comfortable starting and guiding conversations',
+  'Patient when explaining unfamiliar information',
+  'Organized and accurate with follow-up details',
+  'Willing to learn scripts, boundaries, and best practices',
+]
+const ACA_FAQ = [
+  ['Do I need an insurance license?', 'No insurance license is required for this outreach role. Licensed insurance activities must be handled by appropriately authorized professionals.'],
+  ['Will I sell insurance?', 'No. VOLT does not sell insurance through this role. The outreach role focuses on general information, collecting interest where permitted, and connecting people to enrollment assistance.'],
+  ['Are free plans guaranteed?', 'No. Eligibility, available plans, premiums, and assistance depend on location and each person’s circumstances.'],
+  ['How do I get started?', 'Select Apply Now to begin the VOLT recruitment process for this outreach opportunity.'],
+]
 
 function AcaOpportunity({ p, onTalent }) {
-  // Outreach, not sales (Mike, 2026-11-06). Accurate about coverage: no
-  // promise of free care; eligibility, plans and costs vary. Outreach workers
-  // are not described as licensed or certified enrollment assisters.
+  const open = p?.recruiting !== false
+  const apply = (where, cls = 'v5-btn--primary') => (open
+    ? <Link className={`v5-btn ${cls}`} to={`/volt/apply/${p.key}`} data-apply={where}>Apply Now ↗</Link>
+    : null)
   return (
-    <div className="v-opp" data-opportunity="aca">
-      <ExploreHero p={p} eyebrow="ACA Healthcare Outreach"
-        title={<>Connect people<br /><span className="v-red">with coverage.</span></>}
-        text="Help connect eligible people with ACA health coverage and guide them toward enrollment assistance. No insurance license required for this outreach role."
-        applyLabel="Apply for ACA Outreach →" />
-      <div className="v-page">
-        <div className="v-section-head v-section-head--stack">
-          <h2>Explore ACA Healthcare Outreach with VOLT.</h2>
-          <p className="v-muted">Community outreach built around clear conversations, accurate information and real follow-through.</p>
+    <div className="v-opp v5" data-opportunity="aca">
+      <section className="v5-hero v5-hero--aca" aria-labelledby="v5-aca-title">
+        <div className="v5-wrap v5-aca-grid">
+          <div>
+            <span className="v5-announce">ACA Healthcare Outreach</span>
+            <h1 id="v5-aca-title" className="v5-title v5-title--aca">Connect people <em>with coverage.</em></h1>
+            <p className="v5-lede">Help eligible people explore healthcare coverage options and understand how to take the next step. This is a community outreach role, not an insurance sales role.</p>
+            <div className="v5-actions">
+              {apply('project')}
+              <a className="v5-btn v5-btn--outline" href="#aca-how">Explore the Role ↓</a>
+            </div>
+            {!open && <p className="v5-lede">This project is no longer accepting applications.</p>}
+            <ul className="v5-trust"><li>People-first communication</li><li>No insurance license required</li></ul>
+          </div>
+          <aside className="v5-side" aria-label="About this outreach role">
+            <div className="v5-side-icon" aria-hidden="true">✦</div>
+            <span className="v5-pill">OUTREACH • NOT INSURANCE SALES</span>
+            <h3>Make the information easier to understand.</h3>
+            <p>Start conversations. Explain available next steps. Help people connect with appropriate resources and enrollment assistance.</p>
+            <p className="v5-fine">Eligibility, plan availability and costs depend on each person’s circumstances. VOLT does not sell insurance.</p>
+          </aside>
         </div>
-        <Pillar id="work" eyebrow="The work" title="Reach out. Explain next steps. Connect people with help.">
-          <p>Help eligible individuals explore health coverage options, including $0-premium plans where available. Share accurate information, answer general questions about next steps, and connect people with enrollment assistance.</p>
-          <p className="v-muted">Eligibility, plan availability and costs vary by person and location. This is an outreach role: you don't sell insurance, recommend plans or complete enrollments.</p>
-        </Pillar>
-        <Pillar id="development" eyebrow="Leadership & development" title="Grow your skills with a driven team.">
-          <p>Learn to start conversations, listen, explain next steps clearly and keep accurate records, with direct feedback from leadership and the people working beside you.</p>
-        </Pillar>
-        <Pillar id="who" eyebrow="Who should apply" title={<>No insurance license required.<br />Bring your people skills.</>}>
-          <p>Community outreach, customer service or experience helping people access resources helps, and so does speaking more than one language. No experience yet? Tell us why this work interests you.</p>
-        </Pillar>
-        <VoltValues />
-        <ExploreClose p={p} onTalent={onTalent} applyLabel="Apply for ACA Outreach →"
-          title={{ h2: 'Take the next step.' }}
-          text={['Apply for ACA Healthcare Outreach, or leave your details for future projects.']} />
-        <Link to="/volt" className="v-btn v-btn--line v-btn--sm">← All opportunities</Link>
-      </div>
+      </section>
+
+      <section className="v5-section v5-soft" id="aca-how" data-pillar="work" aria-labelledby="v5-how-title">
+        <div className="v5-wrap">
+          <div className="v5-top">
+            <div><span className="v5-eyebrow">01 / How the work happens</span><h2 id="v5-how-title" className="v5-h2">A simple process.<br /><span className="v5-red">A meaningful conversation.</span></h2></div>
+            <p className="v5-desc">The role is about connecting people to information and next-step support, not recommending insurance plans.</p>
+          </div>
+          <ol className="v5-steps">
+            {ACA_STEPS.map(([n, t, d]) => <li className="v5-step" key={n}><span aria-hidden="true">{n}</span><h3>{t}</h3><p>{d}</p></li>)}
+          </ol>
+          {open && <div className="v5-center">{apply('steps')}</div>}
+        </div>
+      </section>
+
+      <section className="v5-section" data-pillar="who" aria-labelledby="v5-who-title">
+        <div className="v5-wrap v5-split">
+          <div className="v5-abstract" aria-hidden="true"><span className="v5-orb" /><div className="v5-glass-note">Clear conversations.<br />Confident next steps.</div></div>
+          <div className="v5-panel">
+            <span className="v5-eyebrow">02 / Who this is for</span>
+            <h2 id="v5-who-title" className="v5-h2 v5-h2--sm">Bring your people skills.</h2>
+            <p className="v5-desc">You don’t need to be an insurance agent to perform approved community outreach activities.</p>
+            <ul className="v5-bullets">{ACA_FIT.map((t) => <li key={t}>{t}</li>)}</ul>
+            {apply('who', 'v5-btn--black')}
+          </div>
+        </div>
+      </section>
+
+      <section className="v5-section v5-soft" data-volt-meaning aria-labelledby="v5-values-title">
+        <div className="v5-wrap">
+          <div className="v5-top">
+            <div><span className="v5-eyebrow">03 / Our values</span><h2 id="v5-values-title" className="v5-h2">What VOLT stands for.</h2></div>
+            <p className="v5-desc">These principles guide the way we work with communities and each other.</p>
+          </div>
+          <div className="v5-values">
+            {VOLT_VALUES.map(([l, w, d]) => <article className="v5-value" key={l} data-letter={l}><b aria-hidden="true">{l}</b><h3>{w}</h3><p>{d}</p></article>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="v5-section" aria-labelledby="v5-faq-title">
+        <div className="v5-wrap">
+          <div className="v5-top"><div><span className="v5-eyebrow">04 / Common questions</span><h2 id="v5-faq-title" className="v5-h2">Know before you apply.</h2></div></div>
+          <div className="v5-qa">
+            {ACA_FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="v5-section v5-soft" aria-labelledby="v5-join-title">
+        <div className="v5-wrap">
+          <div className="v5-cta">
+            <span className="v5-announce">05 / Join the team</span>
+            <h2 id="v5-join-title" className="v5-h2">Ready to make your next move?</h2>
+            <p>Bring your communication skills to a role focused on helping people understand their options.</p>
+            <div className="v5-actions v5-actions--center">
+              {apply('close')}
+              {onTalent && <button type="button" className="v5-btn v5-btn--outline" onClick={onTalent} data-talent="opportunity">Get Future Opportunities</button>}
+            </div>
+          </div>
+          <p className="v5-back"><Link to="/volt">← All opportunities</Link></p>
+        </div>
+      </section>
     </div>
   )
 }
