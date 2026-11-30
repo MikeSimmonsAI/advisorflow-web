@@ -682,3 +682,40 @@ class VoltCampaignRecipient(Base):
     completed_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
+
+
+# ── Instagram outreach (2026-11-29) ─────────────────────────────────────────
+# A light, manual outreach list: staff paste Instagram handles, then work them
+# a small batch at a time. The app prepares each message and opens the chat;
+# a person sends it from VOLT's own Instagram account. Nothing here sends a
+# DM by itself.
+
+class VoltSocialProspect(Base):
+    __tablename__ = "volt_social_prospects"
+    __table_args__ = (UniqueConstraint("organization_id", "platform", "handle", name="uq_volt_social_handle"),)
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    platform = Column(String, nullable=False, default="instagram")
+    handle = Column(String, nullable=False)                     # lowercase, no "@"
+    name = Column(String, nullable=True)
+    note = Column(Text, nullable=True)
+    source = Column(String, nullable=True)                      # free text label from the import
+    status = Column(String, nullable=False, default="new")      # new | sent | replied | not_interested | skipped
+    status_at = Column(DateTime, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    sent_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class VoltOutreachSettings(Base):
+    __tablename__ = "volt_outreach_settings"
+
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    template = Column(Text, nullable=True)
+    batch_size = Column(Integer, nullable=False, default=10)
+    # Owner preview until Mike approves: staff see the tab only when this is on.
+    staff_visible = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
