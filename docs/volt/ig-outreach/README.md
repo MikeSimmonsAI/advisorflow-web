@@ -9,7 +9,7 @@ A light, manual outreach list inside VOLT Operations → **Instagram outreach**.
 
 Nothing here sends a DM by itself. Instagram restricts automated messaging.
 
-**Owner preview:** only the owner login sees the tab until the owner ticks *Show this tab to VOLT staff*. The server enforces this on every request (404 for staff until then). Viewers can read but not change anything. Every query is scoped to the organization.
+**Owner preview:** God Mode and the platform login (platform@evosyspro.live) always see the tab; staff see it only after one of them ticks *Show this tab to VOLT staff*. The server enforces this on every request (404 for staff until then). Viewers can read but not change anything. Every query is scoped to the organization.
 
 Tables (created at startup by `create_all`): `volt_social_prospects`, `volt_outreach_settings`.
 

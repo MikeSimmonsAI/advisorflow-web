@@ -46,7 +46,7 @@ export default function IgOutreach({ orgId, canWrite }) {
               onChange={(e) => api.put(`${base}/settings`, { staff_visible: e.target.checked }).then(setSum).catch((x) => setErr(msg(x)))} />
             Show this tab to VOLT staff
           </label>
-          <span className="v-small v-muted">{sum.settings.staff_visible ? 'Staff (including D\'Angelo) can see and use it.' : 'Owner preview: only you see this tab right now.'}</span>
+          <span className="v-small v-muted">{sum.settings.staff_visible ? 'Staff (including D\'Angelo) can see and use it.' : 'Owner preview: only God Mode and the platform login see this tab right now.'}</span>
         </div>
       )}
       <nav className="v-tabs" aria-label="Instagram outreach sections" style={{ marginTop: 8 }}>

@@ -88,3 +88,21 @@ def test_settings_validation(volt):
     assert c.put(_b(volt) + "/settings", headers=H(db, god), json={"batch_size": 7}).status_code == 400
     r = c.put(_b(volt) + "/settings", headers=H(db, god), json={"batch_size": 15})
     assert r.status_code == 200 and r.json()["settings"]["batch_size"] == 15
+
+
+def test_platform_login_always_sees_it_and_can_switch_it(volt):
+    """God Mode and platform@evosyspro.live are always on top."""
+    c, db = volt["c"], volt["db"]
+    plat = volt["staff"]
+    plat.email = "platform@evosyspro.live"
+    db.commit()
+    home = c.get("/volt/ops/%s" % volt["org"].id, headers=H(db, plat)).json()
+    assert home["ig_outreach"] is True
+    s = c.get(_b(volt), headers=H(db, plat)).json()
+    assert s["can_change_visibility"] is True
+    assert c.put(_b(volt) + "/settings", headers=H(db, plat), json={"staff_visible": True}).status_code == 200
+    # A login with no VOLT access at all still gets nothing, platform email or not.
+    out = volt["outsider"]
+    out.email = "someone@example.test"
+    db.commit()
+    assert c.get(_b(volt), headers=H(db, out)).status_code == 403

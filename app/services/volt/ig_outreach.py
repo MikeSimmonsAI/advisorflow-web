@@ -88,8 +88,19 @@ def settings(db: Session, org_id: str) -> VoltOutreachSettings:
     return s
 
 
-def visible(db: Session, org_id: str, access: Optional[str]) -> bool:
-    if access == "owner":
+# God Mode and the platform owner login always come first: they see this tab
+# (and can switch it on for staff) whether or not staff can.
+TOP_LOGINS = ("platform@evosyspro.live",)
+
+
+def is_top(user, access: Optional[str]) -> bool:
+    if access == "owner" or getattr(user, "role", None) == "god_admin":
+        return True
+    return (getattr(user, "email", "") or "").strip().lower() in TOP_LOGINS and access in ("staff", "viewer", "owner")
+
+
+def visible(db: Session, org_id: str, access: Optional[str], user=None) -> bool:
+    if is_top(user, access):
         return True
     if access not in ("staff", "viewer"):
         return False
@@ -97,8 +108,8 @@ def visible(db: Session, org_id: str, access: Optional[str]) -> bool:
     return bool(s and s.staff_visible)
 
 
-def require(db: Session, org_id: str, access: Optional[str]) -> None:
-    if not visible(db, org_id, access):
+def require(db: Session, org_id: str, access: Optional[str], user=None) -> None:
+    if not visible(db, org_id, access, user):
         raise HTTPException(status_code=404, detail="Not found.")
 
 
@@ -223,7 +234,7 @@ def set_status(db: Session, org_id: str, pid: str, status: str, user_id: Optiona
     return row(p, settings(db, org_id).template)
 
 
-def summary(db: Session, org_id: str, access: str) -> Dict:
+def summary(db: Session, org_id: str, access: str, user=None) -> Dict:
     s = settings(db, org_id)
     day = datetime.utcnow() - timedelta(hours=24)
     return {"counts": counts(db, org_id), "sent_last_24h": sent_since(db, org_id, day),
@@ -231,10 +242,10 @@ def summary(db: Session, org_id: str, access: str) -> Dict:
                          "staff_visible": bool(s.staff_visible)},
             "batch_sizes": list(BATCH_SIZES), "status_labels": STATUS_LABELS,
             "placeholders": ["{first_name}", "{name}", "{handle}"],
-            "can_change_visibility": access == "owner"}
+            "can_change_visibility": is_top(user, access)}
 
 
-def update_settings(db: Session, org_id: str, access: str, body: Dict) -> Dict:
+def update_settings(db: Session, org_id: str, access: str, body: Dict, user=None) -> Dict:
     s = settings(db, org_id)
     if "template" in body:
         t = (body.get("template") or "").strip()
@@ -252,8 +263,8 @@ def update_settings(db: Session, org_id: str, access: str, body: Dict) -> Dict:
             raise HTTPException(status_code=400, detail="Batch size must be one of %s." % ", ".join(map(str, BATCH_SIZES)))
         s.batch_size = b
     if "staff_visible" in body:
-        if access != "owner":
+        if not is_top(user, access):
             raise HTTPException(status_code=403, detail="Only the owner can change who sees this.")
         s.staff_visible = bool(body.get("staff_visible"))
     db.flush()
-    return summary(db, org_id, access)
+    return summary(db, org_id, access, user)

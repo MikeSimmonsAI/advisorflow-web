@@ -21,14 +21,14 @@ ops_router = APIRouter()
 
 def _access(db, user, org_id, write=False) -> str:
     access = C.require_staff(db, user, org_id, write=write)
-    IG.require(db, org_id, access)
+    IG.require(db, org_id, access, user)
     return access
 
 
 @ops_router.get("/{org_id}/ig-outreach")
 def ig_summary(org_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     access = _access(db, user, org_id)
-    out = IG.summary(db, org_id, access)
+    out = IG.summary(db, org_id, access, user)
     db.commit()
     return out
 
@@ -71,6 +71,6 @@ def ig_status(org_id: str, pid: str, body: Dict[str, Any] = Body(...), db: Sessi
 def ig_settings(org_id: str, body: Dict[str, Any] = Body(...), db: Session = Depends(get_db),
                 user: User = Depends(get_current_user)):
     access = _access(db, user, org_id, write=True)
-    out = IG.update_settings(db, org_id, access, body)
+    out = IG.update_settings(db, org_id, access, body, user)
     db.commit()
     return out
