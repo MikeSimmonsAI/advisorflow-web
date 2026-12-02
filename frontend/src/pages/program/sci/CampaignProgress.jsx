@@ -41,8 +41,8 @@ function Pipeline({ p }) {
       </div>
       {p.warning && <p className="sci-micro" style={{ margin: '6px 0 0' }}><b>Audience running out.</b> {p.warning}</p>}
       <p className="sci-micro sci-muted" style={{ margin: '6px 0 0' }}>
-        Campaigns on: {p.active_campaigns.map(c => `${c.name} (${num(c.families)})`).join(' · ') || 'none'}.
-        {' '}{p.next_wave.exists ? `${p.next_wave.name}: ${p.next_wave.on ? 'on' : 'off'}, ${num(p.next_wave.families)} families - wording from General Survey.` : ''}
+        Campaigns on: {(p.active_campaigns || []).map(c => `${c.name} (${num(c.families)})`).join(' · ') || 'none'}.
+        {' '}{p.next_wave?.exists ? `${p.next_wave.name}: ${p.next_wave.on ? 'on' : 'off'}, ${num(p.next_wave.families)} families - wording from General Survey.` : ''}
       </p>
       {p.rerun && <p className="sci-micro" style={{ margin: '4px 0 0' }}>
         <b>Starting over (Re-engagement wording):</b> {num(p.rerun.started)} started · {num(p.rerun.queued)} waiting ({num(p.rerun.never_reached_queued)} never reached go first, then {num(p.rerun.no_reply_queued)} who didn't reply) · {num(p.rerun.skipped)} left out at start time · from Fri Nov 20, inside the daily 40.

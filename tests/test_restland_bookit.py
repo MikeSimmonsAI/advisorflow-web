@@ -908,3 +908,10 @@ def test_a_manager_adds_a_family_by_hand_once_and_nothing_is_sent(setter, sample
     import pytest as _pt
     with _pt.raises(core.BookitError):
         workflow.add_family(db, prog, mgr, {"first_name": "X", "phone": "123"})
+
+
+def test_profile_page_reads_the_deferred_photo_without_crashing(client, auth_headers):
+    """Dec 1: GET /settings/profile 500'd (DetachedInstanceError on the photo)."""
+    r = client.get("/settings/profile", headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert "profile_photo_url" in r.json()

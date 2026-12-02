@@ -101,7 +101,7 @@ class SocialLinksRequest(BaseModel):
 
 
 @router.get("/profile", response_model=ProfileResponse)
-def get_profile(current_user: User = Depends(get_current_user)):
+def get_profile(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
     Returns the advisor's own settings - never returns the encrypted
     Twilio auth token itself, only whether it's configured, since that
@@ -125,7 +125,10 @@ def get_profile(current_user: User = Depends(get_current_user)):
         google_review_url=getattr(current_user, 'google_review_url', None),
         instagram_url=getattr(current_user, 'instagram_url', None),
         linkedin_url=getattr(current_user, 'linkedin_url', None),
-        profile_photo_url=getattr(current_user, 'profile_photo_url', None),
+        # The photo is a deferred column and current_user is no longer bound to
+        # a session here, so it is read directly (a DetachedInstanceError 500'd
+        # this whole screen, Dec 1).
+        profile_photo_url=db.query(User.profile_photo_url).filter(User.id == current_user.id).scalar(),
         phone=getattr(current_user, 'phone', None),
         job_title=getattr(current_user, 'job_title', None),
         appt_duration_minutes=getattr(current_user, 'appt_duration_minutes', None) or 30,
