@@ -18,6 +18,7 @@ import Development from './VoltDev'
 import { AcaAccessSettings, AcaApplicants, ApplicantExport, useApplicantExport } from './VoltApplicantAccess'
 import { fmtDate, useVoltTitle } from './voltApi'
 import { Applicants, Campaigns } from './VoltApplicants'
+import IgOutreach from './VoltIgOutreach'
 import './volt.css'
 
 const STAGES = [['draft', 'Draft'], ['submitted', 'Submitted'], ['needs_update', 'Needs update'], ['approved', 'Approved'], ['started', 'Started'], ['withdrawn', 'Withdrawn / closed']]
@@ -123,6 +124,7 @@ function OpsShell({ orgId, home, children }) {
           <NavLink end className="v-tab" to={base}>Overview</NavLink>
           <NavLink className="v-tab" to={`${base}/applicants`} data-tab="applicants">Applicants</NavLink>
           <NavLink className="v-tab" to={`${base}/campaigns`} data-tab="campaigns">Campaigns</NavLink>
+          {home?.ig_outreach && <NavLink className="v-tab" to={`${base}/instagram`} data-tab="instagram">Instagram outreach</NavLink>}
           <NavLink className="v-tab" to={`${base}/fiber-onboarding`} data-tab="fiber-onboarding">Fiber onboarding</NavLink>
           <NavLink className="v-tab" to={`${base}/review`}>Review queue</NavLink>
           <NavLink className="v-tab" to={`${base}/sessions`}>Zoom availability</NavLink>
@@ -1211,6 +1213,7 @@ export default function VoltOps() {
         <Route path="applicants" element={<Applicants orgId={orgId} ops={ops} />} />
         <Route path="campaigns" element={<Campaigns orgId={orgId} ops={ops} />} />
         <Route path="campaigns/:cid" element={<Campaigns orgId={orgId} ops={ops} />} />
+        {ops.home.ig_outreach && <Route path="instagram" element={<IgOutreach orgId={orgId} canWrite={ops.home.access !== 'viewer'} />} />}
         <Route path="review" element={<ReviewQueue orgId={orgId} ops={ops} />} />
         <Route path="sessions" element={<Sessions orgId={orgId} ops={ops} />} />
         <Route path="people" element={<People orgId={orgId} ops={ops} />} />
