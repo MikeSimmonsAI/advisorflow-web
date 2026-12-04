@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+:root{--g:#153F31;--g2:#24684d;--gold:#B8862B;--gold2:#fbf1dc;--bg:#f5f7f6;--line:#dfe6e2;--ink:#16231d;--mut:#5d6d65;--red:#a8382f;--red2:#fbe7e4;--blue:#2c5f8a}
+*{box-sizing:border-box}
+body{margin:0;font:13.5px/1.45 "Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--g);color:#fff;padding:10px 16px;display:flex;align-items:center;justify-content:space-between}
+header b{font-size:17px;letter-spacing:.06em} header small{color:#e3c98d;display:block;font-size:11px;letter-spacing:.12em}
+header .who{font-size:12px;text-align:right;opacity:.9}
+nav{display:flex;gap:2px;background:#fff;border-bottom:1px solid var(--line);padding:0 10px;overflow-x:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 12px;font:inherit;color:var(--mut);cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--g);border-color:var(--gold);font-weight:600}
+nav .badge{background:var(--red);color:#fff;border-radius:9px;font-size:10.5px;padding:1px 6px;margin-left:4px}
+main{padding:12px 16px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.chips button{background:#fff;border:1px solid var(--line);border-radius:14px;padding:5px 11px;cursor:pointer;font:inherit}
+.chips button.on{background:var(--g);color:#fff;border-color:var(--g)}
+input,select,textarea{font:inherit;border:1px solid #c9d5ce;border-radius:6px;padding:6px 8px;background:#fff;width:100%}
+textarea{min-height:58px;resize:vertical}
+.btn{background:var(--g2);color:#fff;border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font:inherit;width:auto}
+.btn.alt{background:#e8efeb;color:var(--g)} .btn:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.k{background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 11px;cursor:pointer}
+.k b{font-size:21px;color:var(--g);display:block;line-height:1.1} .k span{color:var(--mut);font-size:12px}
+.k.warn b{color:var(--red)}
+.list{background:#fff;border:1px solid var(--line);border-radius:9px}
+.row{display:grid;grid-template-columns:1.6fr 1fr .8fr 1.1fr 1fr .8fr 90px;gap:8px;align-items:center;padding:8px 11px;border-bottom:1px solid var(--line)}
+.row.fu{grid-template-columns:1.4fr 1.6fr 1fr 1fr 1fr 90px}
+.row.head{background:#f0f4f2;font-weight:600;color:#33443b;font-size:12px}
+.row:last-child{border-bottom:0}
+.fam{font-weight:600} .sub{color:var(--mut);font-size:12px}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11.5px;background:#eef2f0}
+.t-office{background:#dff1e8;color:#1d5b40}.t-home{background:#fdf0d5;color:#80591a}.t-phone{background:#e3edf7;color:#2c5f8a}.t-video{background:#ece6f7;color:#5a3f8f}
+.p1{background:var(--red2);color:var(--red)}.p2{background:#fdf0d5;color:#80591a}.p3{background:#dff1e8;color:#1d5b40}.p4{background:#eef2f0;color:var(--mut)}
+.form{background:#fbfcfb;border-top:1px dashed var(--line);padding:12px 14px;display:none}
+.form.open{display:block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 16px}
+.full{grid-column:1/-1}
+label{display:block;font-size:11.5px;font-weight:600;color:#33443b;margin-bottom:3px}
+.msg{padding:8px 11px;border-radius:7px;margin:8px 0;display:none}
+.msg.ok{display:block;background:#dff1e8;color:#1d5b40}.msg.err{display:block;background:var(--red2);color:var(--red)}
+.empty{padding:22px;text-align:center;color:var(--mut)}
+.muted{color:var(--mut)} .note{background:var(--gold2);border:1px solid #efdcae;border-radius:8px;padding:9px 12px;margin-bottom:10px}
+.status-Pending{color:#80591a}.status-Accepted{color:#1d5b40}.status-Rejected{color:var(--red)}
+h3{margin:4px 0 8px;font-size:15px;color:var(--g)}
+.loading{padding:40px;text-align:center;color:var(--mut)}
+</style>
+</head>
+<body>
+<header><div><b>RESTLAND</b><small>BOOKIT</small></div><div class="who" id="who">Loading…</div></header>
+<nav id="nav"></nav>
+<main id="main"><div class="loading">Loading your workspace…</div></main>
+<script>
+var VIEW = <?= JSON.stringify(view) ?>;
+var D = null, FILTER = 'today', OPEN = null, Q = '';
+var OUTCOMES = ['Showed','No-Show','Rescheduled','Cancelled'];
+var HOW = ['At Restland','At Their Home','Phone Call','Video Call'];
+var HAPPENED = ['Talked - booked appointment','Talked - call back later','Left voicemail','Sent a text','No answer','Not interested','Already done - nothing needed','Wrong number'];
+var TIMES = (function(){var o=[];for(var h=10;h<=18;h++){[0,30].forEach(function(m){if(h===18&&m>0)return;var hh=((h-1)%12)+1;o.push(hh+':'+(m?'30':'00')+' '+(h<12?'AM':'PM'));});}return o;})();
+var PRODUCT = ['Already has','Needed','Partial','Not applicable','Declined','Unknown'];
+var PTA = ['Completed','Pending','Declined','Not applicable'];
+var TABS = [['today','My Day'],['appts','Appointments'],['fus','Follow-Ups'],['search','Family Search'],['assess','Needs Assessment'],['six','Six Block'],['prod','Production'],['notes','Notifications'],['help','Help']];
+
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function uid(){var s='';for(var i=0;i<4;i++)s+=Math.random().toString(36).slice(2,8);return 'R'+Date.now().toString(36)+'-'+s.slice(0,16)}
+function opts(list,cur){return '<option value=""></option>'+list.map(function(v){return '<option'+(v===cur?' selected':'')+'>'+esc(v)+'</option>'}).join('')}
+function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function dkey(s){ // accepts 2026-12-04, 12/4/2026, Fri Dec 4 ...
+  if(!s)return '';var d=new Date(s);if(isNaN(d)){var m=String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);if(m)d=new Date(+(m[3].length===2?'20'+m[3]:m[3]),m[1]-1,+m[2]);}
+  if(isNaN(d))return '';return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
+function addDays(k,n){var d=new Date(k+'T12:00:00');d.setDate(d.getDate()+n);return dkey(d)}
+function typeCls(h){h=String(h||'').toLowerCase();return h.indexOf('home')>=0?'t-home':h.indexOf('video')>=0?'t-video':h.indexOf('phone')>=0||h.indexOf('call')>=0?'t-phone':'t-office'}
+function pending(ref){return (D.requests||[]).some(function(r){return r['Ref']===ref&&r['Status']==='Pending'})}
+
+function load(){
+  google.script.run.withSuccessHandler(function(d){D=d;render()}).withFailureHandler(function(e){$('main').innerHTML='<div class="msg err" style="display:block">'+esc(e.message||e)+'</div>'}).getData();
+}
+
+// ── derived lists ──
+function appts(){var t=today();return (D.appts||[]).map(function(a){a._d=dkey(a['Date']);a._prio=(a._d<t&&!a['Outcome'])?1:(a._d===t?2:3);return a})}
+function fus(){var t=today();return (D.fus||[]).filter(function(f){return String(f['Done?']).toUpperCase()!=='TRUE'}).map(function(f){
+  var why=(f['Why']+' '+f['What They Said']).toLowerCase();var sens=/passed|died|death|funeral|complain|wrong|stop|lawyer|upset|angry/.test(why);
+  f._d=dkey(f['Follow Up On']);f._prio=sens?1:(!f._d||f._d<t)?2:(f._d===t?3:4);return f}).sort(function(a,b){return a._prio-b._prio||(a._d>b._d?1:-1)})}
+function inRange(k){var t=today();if(FILTER==='all')return true;if(!k)return FILTER==='all';
+  if(FILTER==='today')return k===t;if(FILTER==='tomorrow')return k===addDays(t,1);
+  var d=new Date(t+'T12:00:00'),dow=(d.getDay()+6)%7,mon=addDays(t,-dow);
+  if(FILTER==='week')return k>=mon&&k<=addDays(mon,6);if(FILTER==='next')return k>=addDays(mon,7)&&k<=addDays(mon,13);return true}
+
+// ── shell ──
+function render(){
+  $('who').innerHTML=esc(D.advisor||'(no advisor set)')+'<br>Last sync: '+esc(D.lastSync||'never')+(D.syncStatus?' · '+esc(D.syncStatus):'');
+  var over=fus().filter(function(f){return f._prio<=2}).length, rej=(D.requests||[]).filter(function(r){return r['Status'].indexOf('Rejected')===0}).length;
+  $('nav').innerHTML=TABS.map(function(t){var b=t[0]==='fus'&&over?'<span class="badge">'+over+'</span>':t[0]==='notes'&&rej?'<span class="badge">'+rej+'</span>':'';
+    return '<button class="'+(VIEW===t[0]?'on':'')+'" onclick="go(\''+t[0]+'\')">'+t[1]+b+'</button>'}).join('');
+  ({today:vToday,appts:vAppts,fus:vFus,search:vSearch,assess:vAssess,six:vSix,prod:vProd,notes:vNotes,help:vHelp,sup:vSup,admin:vAdmin}[VIEW]||vToday)();
+}
+function go(v){VIEW=v;OPEN=null;render()}
+function chips(){return '<div class="chips bar">'+[['today','Today'],['tomorrow','Tomorrow'],['week','This Week'],['next','Next Week'],['all','All']].map(function(c){return '<button class="'+(FILTER===c[0]?'on':'')+'" onclick="FILTER=\''+c[0]+'\';render()">'+c[1]+'</button>'}).join('')+'<button class="btn alt" onclick="load()">Refresh</button></div>'}
+
+// ── My Day ──
+function vToday(){
+  var t=today(),A=appts(),F=fus(),wk=A.filter(function(a){FILTER='week';return inRange(a._d)});FILTER='today';
+  var k=[['appts','Appointments today',A.filter(function(a){return a._d===t}).length],
+         ['appts','Upcoming',A.filter(function(a){return a._d>t}).length],
+         ['appts','This week',wk.length],
+         ['appts','Showed',A.filter(function(a){return a['Outcome']==='Showed'}).length],
+         ['appts','No-shows',A.filter(function(a){return a['Outcome']==='No-Show'}).length,1],
+         ['appts','Need closeout',A.filter(function(a){return a._prio===1}).length,1],
+         ['fus','Open follow-ups',F.length],
+         ['fus','Overdue / needs a person',F.filter(function(f){return f._prio<=2}).length,1],
+         ['prod','Sales recorded',(D.prod||[]).filter(function(p){return p['Type']==='Sale'}).length],
+         ['notes','Saves waiting to sync',(D.requests||[]).filter(function(r){return r['Status']==='Pending'}).length]];
+  var h='<div class="grid">'+k.map(function(x){return '<div class="k'+(x[3]&&x[2]?' warn':'')+'" onclick="go(\''+x[0]+'\')"><b>'+x[2]+'</b><span>'+x[1]+'</span></div>'}).join('')+'</div>';
+  if(D.goal)h+='<div class="note">Monthly goal: '+esc(D.goal)+'</div>';
+  h+='<h3>Do next</h3><div class="list">';
+  var q=A.filter(function(a){return a._prio<=2}).map(function(a){return '<div class="row"><div class="fam">'+esc(a['Family'])+'</div><div>'+esc(a['Date'])+'</div><div>'+esc(a['Time'])+'</div><div><span class="tag '+typeCls(a['How'])+'">'+esc(a['How'])+'</span></div><div>'+(a._prio===1?'<span class="tag p1">Needs closeout</span>':'<span class="tag p3">Today</span>')+'</div><div></div><div><button class="btn" onclick="VIEW=\'appts\';FILTER=\'all\';OPEN=\''+esc(a['Ref'])+'\';render()">Update</button></div></div>'})
+  .concat(F.filter(function(f){return f._prio<=3}).slice(0,15).map(function(f){return '<div class="row"><div class="fam">'+esc(f['Family'])+'</div><div>'+esc(f['Follow Up On']||'No date')+'</div><div></div><div class="sub">'+esc(f['Why'])+'</div><div>'+prioTag(f._prio)+'</div><div></div><div><button class="btn" onclick="VIEW=\'fus\';OPEN=\''+esc(f['Ref'])+'\';render()">Update</button></div></div>'}));
+  h+=(q.length?q.join(''):'<div class="empty">Nothing due right now.</div>')+'</div>';
+  $('main').innerHTML=h;
+}
+function prioTag(p){return ['','<span class="tag p1">Needs a person</span>','<span class="tag p2">Overdue / no date</span>','<span class="tag p3">Due today</span>','<span class="tag p4">Scheduled</span>'][p]}
+
+// ── Appointments ──
+function vAppts(){
+  var A=appts().filter(function(a){return inRange(a._d)&&(!Q||JSON.stringify(a).toLowerCase().indexOf(Q)>=0)}).sort(function(a,b){return a._d>b._d?1:a._d<b._d?-1:0});
+  var h=chips()+'<input placeholder="Search these appointments" value="'+esc(Q)+'" oninput="Q=this.value.toLowerCase();vAppts()" style="max-width:320px;margin-bottom:8px">';
+  h+='<div class="list"><div class="row head"><div>Family</div><div>Date</div><div>Time</div><div>Type</div><div>Status</div><div>Priority</div><div></div></div>';
+  h+=A.length?A.map(apptRow).join(''):'<div class="empty">No appointments in this range.</div>';
+  $('main').innerHTML=h+'</div>';
+  if(OPEN)fillAppt(OPEN);
+}
+function apptRow(a){var r=esc(a['Ref']),st=a['Outcome']||a['Status'];
+  return '<div class="row"><div><span class="fam">'+esc(a['Family'])+'</span><div class="sub">'+esc(a['Phone'])+'</div></div><div>'+esc(a['Date'])+'</div><div>'+esc(a['Time'])+'</div><div><span class="tag '+typeCls(a['How'])+'">'+esc(a['How'])+'</span></div><div>'+esc(st)+(pending(a['Ref'])?' <span class="sub">(saving…)</span>':'')+'</div><div>'+(a._prio===1?'<span class="tag p1">Close out</span>':a._prio===2?'<span class="tag p3">Today</span>':'')+'</div><div><button class="btn" onclick="toggle(\''+r+'\')">Update</button></div></div><div class="form" id="f-'+r+'"></div>'}
+function toggle(ref){OPEN=OPEN===ref?null:ref;render()}
+function fillAppt(ref){var a=(D.appts||[]).filter(function(x){return x['Ref']===ref})[0],el=$('f-'+ref);if(!a||!el)return;
+  el.className='form open';
+  el.innerHTML='<div class="two"><div><label>Outcome</label><select id="ao" onchange="apptCond()">'+opts(OUTCOMES,a['Outcome'])+'</select></div><div><label>Call link / details</label><input id="al" value="'+esc(a['Call Link / Details'])+'"></div>'+
+   '<div class="cond" data-o="Showed"><label>Sold?</label><select id="as">'+opts(['Yes','No'],a['Sold?'])+'</select></div><div class="cond" data-o="Showed"><label>What was sold</label><input id="aw" value="'+esc(a['What Was Sold'])+'"></div>'+
+   '<div class="cond" data-o="Showed"><label>Amount sold ($)</label><input id="aa" type="number" min="0" step="0.01" value="'+esc(a['Amount'])+'"></div><div class="cond" data-o="Showed"></div>'+
+   '<div class="cond" data-o="Rescheduled"><label>New date</label><input id="ad" type="date" min="'+addDays(today(),1)+'"></div><div class="cond" data-o="Rescheduled"><label>New time</label><select id="at">'+opts(TIMES,'')+'</select></div>'+
+   '<div class="cond" data-o="Rescheduled"><label>How</label><select id="ah">'+opts(HOW,a['How'])+'</select></div><div class="cond" data-o="Rescheduled"></div>'+
+   '<div class="cond" data-o="No-Show"><label>Follow up on</label><input id="af" type="date"></div><div class="cond" data-o="Cancelled"><label>Why cancelled</label><input id="ac"></div>'+
+   '<div class="full"><label>My notes</label><textarea id="an">'+esc(a['My Notes'])+'</textarea></div></div>'+
+   '<div class="msg" id="am"></div><div class="bar" style="margin-top:8px"><button class="btn" id="asave" onclick="saveAppt(\''+esc(ref)+'\')">Save closeout</button><button class="btn alt" onclick="toggle(\''+esc(ref)+'\')">Close</button></div>';
+  apptCond();}
+function apptCond(){var o=$('ao').value;Array.prototype.forEach.call(document.querySelectorAll('.cond'),function(c){c.style.display=c.getAttribute('data-o')===o?'':'none'})}
+function saveAppt(ref){var a=(D.appts||[]).filter(function(x){return x['Ref']===ref})[0],o=$('ao').value,c={},err='';
+  if(!o)err='Pick an outcome.';
+  c.outcome=o;c.link=$('al').value;c.notes=$('an').value;
+  if(o==='Showed'){c.sold=$('as').value;c.sold_what=$('aw').value;c.amount=$('aa').value;
+    if(!c.sold)err='Say whether anything was sold.';
+    if(c.sold==='Yes'&&!c.sold_what)err='Say what was sold.';
+    if(c.amount!==''&&(isNaN(+c.amount)||+c.amount<0))err='The amount must be zero or more.';}
+  if(o==='Rescheduled'){c.new_date=$('ad').value;c.new_time=$('at').value;c.new_how=$('ah').value;if(!c.new_date||!c.new_time)err='Pick the new date and time.';}
+  if(o==='No-Show')c.follow_up_date=$('af').value;
+  if(o==='Cancelled')c.cancel_reason=$('ac').value;
+  send('appointment',ref,c,a&&a['Version'],'am','asave',err)}
+
+// ── Follow-ups ──
+function vFus(){
+  var F=fus().filter(function(f){return !Q||JSON.stringify(f).toLowerCase().indexOf(Q)>=0});
+  var h='<div class="bar"><input placeholder="Search follow-ups" value="'+esc(Q)+'" oninput="Q=this.value.toLowerCase();vFus()" style="max-width:320px"><button class="btn alt" onclick="load()">Refresh</button></div>';
+  h+='<div class="list"><div class="row fu head"><div>Family</div><div>Reason / last message</div><div>Follow up on</div><div>Last update</div><div>Priority</div><div></div></div>';
+  h+=F.length?F.map(function(f){var r=esc(f['Ref']);return '<div class="row fu"><div><span class="fam">'+esc(f['Family'])+'</span><div class="sub">'+esc(f['Phone'])+'</div></div><div><div>'+esc(f['Why'])+'</div><div class="sub">'+esc(String(f['What They Said']).slice(0,140))+'</div></div><div>'+esc(f['Follow Up On']||'No date')+'</div><div class="sub">'+esc(f['Last Update'])+(pending(f['Ref'])?'<br>(saving…)':'')+'</div><div>'+prioTag(f._prio)+'</div><div><button class="btn" onclick="toggle(\''+r+'\')">Update</button></div></div><div class="form" id="f-'+r+'"></div>'}).join(''):'<div class="empty">No open follow-ups.</div>';
+  $('main').innerHTML=h+'</div>';
+  if(OPEN)fillFu(OPEN);
+}
+function fillFu(ref){var f=(D.fus||[]).filter(function(x){return x['Ref']===ref})[0],el=$('f-'+ref);if(!f||!el)return;el.className='form open';
+  var slots=(D.slots||[]).map(function(s){return '<option value="'+esc(s.date+'|'+s.time)+'">'+esc(s.label)+'</option>'}).join('');
+  el.innerHTML='<div class="three"><div><label>Followed up on</label><input id="fd" type="date" value="'+today()+'"></div><div><label>What happened</label><select id="fr" onchange="fuCond()">'+opts(HAPPENED,'')+'</select></div><div><label><input type="checkbox" id="fx" style="width:auto"> Done - nothing more needed</label></div>'+
+   '<div class="bk"><label>Appointment - open times</label><select id="fs" onchange="pickSlot()"><option value="">Pick an open time…</option>'+slots+'</select></div><div class="bk"><label>Appointment date</label><input id="fad" type="date" min="'+addDays(today(),1)+'"></div><div class="bk"><label>Appointment time</label><select id="fat">'+opts(TIMES,'')+'</select></div>'+
+   '<div class="bk"><label>How</label><select id="fah" onchange="fuCond()">'+opts(HOW,'At Restland')+'</select></div><div class="bk home full"><label>Home address</label><input id="faa"></div>'+
+   '<div><label>Next follow-up date</label><input id="fn" type="date"></div><div class="full"><label>Next action</label><input id="fna"></div>'+
+   '<div class="full"><label>My notes</label><textarea id="fno">'+esc(f['My Notes'])+'</textarea></div></div><div class="msg" id="fm"></div>'+
+   '<div class="bar" style="margin-top:8px"><button class="btn" id="fsave" onclick="saveFu(\''+esc(ref)+'\')">Save</button><button class="btn alt" onclick="toggle(\''+esc(ref)+'\')">Close</button></div>';
+  fuCond();}
+function pickSlot(){var v=$('fs').value.split('|');if(v.length===2){$('fad').value=v[0];$('fat').value=v[1]}}
+function fuCond(){var bk=$('fr').value===HAPPENED[0];Array.prototype.forEach.call(document.querySelectorAll('.bk'),function(e){e.style.display=bk?'':'none'});
+  if(bk){var home=$('fah').value==='At Their Home';Array.prototype.forEach.call(document.querySelectorAll('.home'),function(e){e.style.display=home?'':'none'})}}
+function saveFu(ref){var f=(D.fus||[]).filter(function(x){return x['Ref']===ref})[0],c={fu_date:$('fd').value,fu_result:$('fr').value,done:$('fx').checked?'TRUE':'',notes:$('fno').value,next_fu_date:$('fn').value,next_action:$('fna').value},err='';
+  if(!c.fu_result&&!c.done&&!c.notes)err='Say what happened, or add a note.';
+  if(c.fu_result===HAPPENED[0]){c.appt_date=$('fad').value;c.appt_time=$('fat').value;c.appt_how=$('fah').value;c.appt_address=$('faa').value;
+    if(!c.appt_date||!c.appt_time)err='Pick the appointment date and time.';
+    if(c.appt_date&&c.appt_date<=today())err='Same-day appointments aren\'t booked - pick tomorrow or later.';
+    if(c.appt_how==='At Their Home'&&!c.appt_address)err='Add the home address.';}
+  send('followup',ref,c,f&&f['Version'],'fm','fsave',err)}
+
+// ── save path (shared) ──
+function send(kind,ref,changes,base,msgId,btnId,err){var m=$(msgId);
+  if(err){m.className='msg err';m.textContent=err;return}
+  var b=$(btnId);b.disabled=true;m.className='msg ok';m.textContent='Saving…';
+  var id=uid();
+  google.script.run.withSuccessHandler(function(r){m.className='msg ok';m.textContent='Saved - waiting for the system to confirm (usually under 2 minutes). Request '+r.id+'.';
+      clearDraft_(kind+':'+ref);setTimeout(load,1500)})
+    .withFailureHandler(function(e){b.disabled=false;m.className='msg err';m.textContent=e.message||String(e)})
+    .submit({id:id,kind:kind,ref:ref,changes:changes,base:base||''})}
+function clearDraft_(k){try{google.script.run.clearDraft(k)}catch(e){}}
+
+// ── Family search / profile ──
+function vSearch(){var h='<div class="bar"><input id="sq" placeholder="Family name, phone, or reference" value="'+esc(Q)+'" oninput="Q=this.value.toLowerCase();searchOut()" style="max-width:420px"></div><div id="sr"></div>';$('main').innerHTML=h;searchOut()}
+function searchOut(){var q=Q.replace(/[^a-z0-9 ]/g,''),digits=q.replace(/\D/g,'');if(q.length<2){$('sr').innerHTML='<div class="empty">Type at least 2 letters or numbers.</div>';return}
+  var fams={};function add(r,src){var key=(r['Family']||'').toLowerCase();if(!key)return;var hit=key.indexOf(q)>=0||String(r['Ref']).toLowerCase()===q||(digits.length>=4&&String(r['Phone']).replace(/\D/g,'').indexOf(digits)>=0);if(!hit)return;(fams[key]=fams[key]||{name:r['Family'],phone:r['Phone'],a:[],f:[],p:[]})[src].push(r)}
+  (D.appts||[]).forEach(function(r){add(r,'a')});(D.fus||[]).forEach(function(r){add(r,'f')});(D.prod||[]).forEach(function(r){add(r,'p')});
+  var keys=Object.keys(fams);if(!keys.length){$('sr').innerHTML='<div class="empty">No families of yours match.</div>';return}
+  $('sr').innerHTML=keys.slice(0,25).map(function(k){var x=fams[k];return '<div class="list" style="margin-bottom:10px;padding:10px 12px"><div class="fam">'+esc(x.name)+' <span class="sub">'+esc(x.phone)+'</span></div>'+
+    (x.a.length?'<div style="margin-top:6px"><b>Appointments</b>'+x.a.map(function(a){return '<div class="sub">'+esc(a['Date']+' '+a['Time']+' · '+a['How']+' · '+(a['Outcome']||a['Status'])+(a['My Notes']?' · '+a['My Notes']:''))+'</div>'}).join('')+'</div>':'')+
+    (x.f.length?'<div style="margin-top:6px"><b>Follow-ups</b>'+x.f.map(function(f){return '<div class="sub">'+esc((f['Follow Up On']||'No date')+' · '+f['Why']+' · '+String(f['What They Said']).slice(0,120))+'</div>'}).join('')+'</div>':'')+
+    (x.p.length?'<div style="margin-top:6px"><b>Production</b>'+x.p.map(function(p){return '<div class="sub">'+esc(p['Type']+' · '+p['Category']+' · '+p['Amount']+' · '+p['Status'])+'</div>'}).join('')+'</div>':'')+'</div>'}).join('')}
+
+// ── Needs assessment ──
+var AF=['vault','memorial','memorial_additions','oc','paf','travel'],AL={vault:'Vault',memorial:'Memorial',memorial_additions:'Memorial additions',oc:'Opening / Closing',paf:'PAF',travel:'Travel'};
+function vAssess(){var A=appts().filter(function(a){return a._d<=today()}).sort(function(a,b){return a._d<b._d?1:-1});
+  var h='<div class="bar"><label style="margin:0">Appointment</label><select id="xa" onchange="assessForm()" style="max-width:420px"><option value="">Pick an appointment…</option>'+A.map(function(a){return '<option value="'+esc(a['Ref'])+'">'+esc(a['Date']+' · '+a['Family'])+'</option>'}).join('')+'</select></div><div id="xf"></div>';
+  $('main').innerHTML=h;if(OPEN){$('xa').value=OPEN;assessForm()}}
+function assessForm(){var ref=$('xa').value;OPEN=ref;if(!ref){$('xf').innerHTML='';return}
+  var h='<div class="list" style="padding:12px 14px"><div class="three">'+
+   '<div><label>Spaces owned</label><input id="x_owned" type="number" min="0" step="1" oninput="calcSp()"></div><div><label>Spaces occupied</label><input id="x_occupied" type="number" min="0" step="1" oninput="calcSp()"></div><div><label>Spaces available</label><input id="x_available" readonly style="background:#f0f4f2"></div>'+
+   '<div><label>Additional spaces needed</label><input id="x_needed" type="number" min="0" step="1"></div><div class="full" id="x_fix" style="display:none"><label>Occupied is more than owned - explain the correction</label><input id="x_correction"></div>'+
+   AF.map(function(k){return '<div><label>'+AL[k]+'</label><select id="x_'+k+'">'+opts(PRODUCT,'')+'</select></div>'}).join('')+
+   '<div><label>Permission to access</label><select id="x_pta">'+opts(PTA,'')+'</select></div><div><label>Six Block referrals collected</label><input id="x_six" type="number" min="0" step="1"></div><div><label>Appointment outcome</label><select id="x_outcome">'+opts(OUTCOMES,'')+'</select></div>'+
+   '<div><label>Sold?</label><select id="x_sold">'+opts(['Yes','No'],'')+'</select></div><div><label>What was sold</label><input id="x_sold_what"></div><div><label>Amount sold ($)</label><input id="x_amount" type="number" min="0" step="0.01"></div>'+
+   '<div><label>Next action</label><input id="x_next"></div><div><label>Follow-up date</label><input id="x_follow" type="date"></div><div><label>Assessment status</label><select id="x_status">'+opts(['Draft','Complete'],'Draft')+'</select></div>'+
+   '<div class="full"><label>Advisor notes</label><textarea id="x_notes"></textarea></div></div><div class="msg" id="xm"></div>'+
+   '<div class="bar" style="margin-top:8px"><button class="btn" id="xsave" onclick="saveAssess()">Submit assessment</button><button class="btn alt" onclick="draftAssess(true)">Save draft</button><span class="sub" id="xd"></span></div></div>';
+  $('xf').innerHTML=h;
+  google.script.run.withSuccessHandler(function(d){if(d){Object.keys(d).forEach(function(k){var e=$('x_'+k);if(e)e.value=d[k]});calcSp();$('xd').textContent='Draft restored.'}}).getDraft('assessment:'+ref);
+  Array.prototype.forEach.call(document.querySelectorAll('#xf input,#xf select,#xf textarea'),function(e){e.addEventListener('change',function(){DIRTY=true;draftAssess(false)})});}
+var DIRTY=false;
+window.onbeforeunload=function(){if(DIRTY)return 'You have unsaved changes.'};
+function calcSp(){var o=+($('x_owned').value||0),u=+($('x_occupied').value||0);$('x_available').value=($('x_owned').value===''?'':Math.max(0,o-u));$('x_fix').style.display=u>o?'':'none'}
+function assessVals(){var v={};['owned','occupied','available','needed','correction','pta','six','outcome','sold','sold_what','amount','next','follow','status','notes'].concat(AF).forEach(function(k){var e=$('x_'+k);if(e)v[k]=e.value});return v}
+function draftAssess(show){var ref=$('xa').value;if(!ref)return;google.script.run.withSuccessHandler(function(){if(show)$('xd').textContent='Draft saved.'}).saveDraft('assessment:'+ref,assessVals())}
+function saveAssess(){var v=assessVals(),err='';
+  ['owned','occupied','needed','six'].forEach(function(k){if(v[k]!==''&&(isNaN(+v[k])||+v[k]<0||Math.floor(+v[k])!==+v[k]))err='Space and referral counts must be whole numbers, zero or more.'});
+  if(+v.occupied>+v.owned&&!v.correction)err='Occupied spaces are more than owned - explain the correction or fix the numbers.';
+  if(v.amount!==''&&(isNaN(+v.amount)||+v.amount<0))err='The amount must be zero or more.';
+  if(v.status==='Complete'){if(!v.outcome)err=err||'Pick the appointment outcome.';if(v.outcome==='Showed'&&!v.pta)err=err||'Record the permission-to-access status.';if(v.sold==='Yes'&&!v.sold_what)err=err||'Say what was sold.'}
+  DIRTY=false;send('assessment',$('xa').value,v,'','xm','xsave',err)}
+
+// ── Six Block ──
+function vSix(){var A=appts().filter(function(a){return a._d<=today()});
+  $('main').innerHTML='<div class="note">Referrals are people the family names during the file review. A referral is <b>not</b> permission to text them - each one is checked before any outreach.</div>'+
+   '<div class="list" style="padding:12px 14px"><div class="three"><div class="full"><label>From which family (appointment)</label><select id="s_ref">'+opts([],'')+A.map(function(a){return '<option value="'+esc(a['Ref'])+'">'+esc(a['Date']+' · '+a['Family'])+'</option>'}).join('')+'</select></div>'+
+   '<div><label>Referral name</label><input id="s_name"></div><div><label>Phone</label><input id="s_phone"></div><div><label>Email</label><input id="s_email"></div>'+
+   '<div><label>Relationship</label><input id="s_rel"></div><div><label>Referred by (person in the family)</label><input id="s_by"></div><div><label>Type</label><select id="s_kind"><option>Ordinary referral</option><option>Bereavement - recent loss</option></select></div>'+
+   '<div><label>OK to contact?</label><select id="s_ok">'+opts(['Yes - family said it is fine','Call only - no texts','Not yet - ask first'],'')+'</select></div><div class="full"><label>Notes</label><textarea id="s_notes"></textarea></div></div>'+
+   '<div class="msg" id="sm"></div><div class="bar" style="margin-top:8px"><button class="btn" id="ssave" onclick="saveSix()">Add referral</button></div></div>'}
+function saveSix(){var c={source_ref:$('s_ref').value,name:$('s_name').value,phone:$('s_phone').value,email:$('s_email').value,relationship:$('s_rel').value,referred_by:$('s_by').value,kind:$('s_kind').value,contact_ok:$('s_ok').value,notes:$('s_notes').value},err='';
+  if(!c.source_ref)err='Pick the family this referral came from.';else if(!c.name)err='Add the referral\'s name.';else if(!c.phone&&!c.email)err='Add a phone or an email.';else if(c.phone&&c.phone.replace(/\D/g,'').length<10)err='The phone number needs 10 digits.';
+  send('referral',c.source_ref,c,'','sm','ssave',err);if(!err)setTimeout(function(){['s_name','s_phone','s_email','s_rel','s_by','s_notes'].forEach(function(k){$(k).value=''})},500)}
+
+// ── Production ──
+function vProd(){var P=D.prod||[];var sales=P.filter(function(p){return p['Type']==='Sale'}),opp=P.filter(function(p){return p['Type']==='Opportunity'});
+  function sum(a,f){return a.filter(f||function(){return true}).reduce(function(s,p){return s+(+String(p['Amount']).replace(/[^0-9.]/g,'')||0)},0)}
+  var h='<div class="grid"><div class="k"><b>'+sales.length+'</b><span>Sales recorded</span></div><div class="k"><b>$'+sum(sales).toLocaleString()+'</b><span>Recorded</span></div><div class="k"><b>$'+sum(sales,function(p){return p['Status']==='Approved'}).toLocaleString()+'</b><span>Approved by supervisor</span></div><div class="k"><b>'+opp.length+'</b><span>Open opportunities</span></div></div>';
+  h+='<div class="list"><div class="row head" style="grid-template-columns:1.4fr 1fr 1fr 1fr 1fr 1fr"><div>Family</div><div>Type</div><div>Category</div><div>Date</div><div>Amount</div><div>Status</div></div>'+
+   (P.length?P.map(function(p){return '<div class="row" style="grid-template-columns:1.4fr 1fr 1fr 1fr 1fr 1fr"><div>'+esc(p['Family'])+'</div><div>'+esc(p['Type'])+'</div><div>'+esc(p['Category'])+'</div><div>'+esc(p['Date'])+'</div><div>'+esc(p['Amount'])+'</div><div>'+esc(p['Status'])+'</div></div>'}).join(''):'<div class="empty">No sales or opportunities recorded yet. A missing amount does not mean no sale happened - record it at closeout.</div>')+'</div>';
+  $('main').innerHTML=h}
+
+// ── Notifications ──
+function vNotes(){var R=(D.requests||[]).slice().reverse();
+  $('main').innerHTML='<h3>Your saves</h3><div class="list"><div class="row head" style="grid-template-columns:1fr 1fr 1.3fr 1fr 2fr"><div>When</div><div>What</div><div>Record</div><div>Status</div><div>Result</div></div>'+
+   (R.length?R.slice(0,80).map(function(r){return '<div class="row" style="grid-template-columns:1fr 1fr 1.3fr 1fr 2fr"><div class="sub">'+esc(r['Submitted (CT)'])+'</div><div>'+esc(r['Kind'])+'</div><div class="sub">'+esc(r['Ref'])+'</div><div class="status-'+esc(String(r['Status']).split(' ')[0])+'">'+esc(r['Status'])+'</div><div class="sub">'+esc(r['Result'])+'</div></div>'}).join(''):'<div class="empty">No saves yet.</div>')+'</div>'}
+
+function vHelp(){$('main').innerHTML='<div class="list" style="padding:14px 16px"><h3>How this works</h3><p>This workbook holds <b>only your families</b>. Use the RESTLAND BOOKIT menu at the top of the sheet to open your workspace.</p><ul><li><b>Update</b> on an appointment or follow-up opens a short form. Save sends your update to the Restland system, which checks it and confirms within a couple of minutes. You can see each save\'s result under Notifications.</li><li>Unfinished needs assessments are kept as a draft for you automatically.</li><li>Booking from a follow-up checks the calendar - you will never create two appointments for one booking.</li><li>Problems? Tell Mike Simmons. Nothing here asks you to visit a website.</li></ul></div>'}
+function vSup(){$('main').innerHTML='<div class="note">The supervisor workspace opens from a supervisor\'s own workbook. It is not part of this build step yet.</div>'}
+function vAdmin(){$('main').innerHTML='<div class="note">Administration (rotation, supervisors, goals) is in the owner workbook. It is not part of this build step yet.</div>'}
+
+if(window.google&&google.script)load();
+</script>
+</body>
+</html>
