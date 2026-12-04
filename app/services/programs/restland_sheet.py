@@ -1883,6 +1883,21 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
     pt = person_tabs_read(client, sid, ptabs, staff, known) if ptabs else {"grids": {}, "edits": 0, "copy": []}
     if pt["copy"]:
         out["person_tab_edits"] = copy_to_main(client, sid, staff, pt["copy"])
+    # 0a. saves made in each advisor's private BookIT workbook (Dec 4) - checked
+    #     on the server (owner of the record, allowed fields, signed-in account,
+    #     applied once), then the same road as edits typed on the board
+    try:
+        from app.services.programs import advisor_books as AB
+        req = AB.requests_in(db, prog, client, staff, known, now)
+        if req["copy"]:
+            out["advisor_book_edits"] = copy_to_main(client, sid, staff, req["copy"])
+            for tab, rid, k, v in req["copy"]:
+                staff.setdefault(tab, {}).setdefault(rid, {})[k] = v
+        if req["books"]:
+            out["advisor_book_requests"] = {"accepted": req["accepted"], "rejected": req["rejected"]}
+    except Exception as exc:                             # noqa: BLE001 - the board still syncs
+        db.rollback()
+        log.warning("advisor workbook requests not read: %s", str(exc)[:300])
     # 0b. changes made on the team board (owner, Nov 25) - the same road
     try:
         board = board_edits_in(db, org, staff, now)
@@ -2143,6 +2158,14 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
         except Exception as exc:                         # noqa: BLE001 - the main tabs are already right
             from app.services.volt.sheets_export import categorize
             log.warning("person tabs not written: %s", categorize(exc))
+    # 4b. each advisor's private BookIT workbook (Dec 4): only their own rows
+    try:
+        from app.services.programs import advisor_books as AB
+        wb = AB.write_books(db, prog, client, rows, staff, known, now)
+        if wb["written"] or wb["failed"]:
+            out["advisor_books"] = wb
+    except Exception as exc:                             # noqa: BLE001
+        log.warning("advisor workbooks not written: %s", str(exc)[:300])
     # 5. the Team tab's Status column
     team_status = [["Status"]]
     if team:
