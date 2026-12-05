@@ -61,8 +61,10 @@ def attendance(db: Session, prog, booking, status: str, actor, *, ended_at: Opti
     survey = {}
     if status == "completed":
         survey = AN.schedule_survey(db, booking, now=now)
+        AN._cancel_no_show(db, booking, "visit marked completed")
     else:
         AN._cancel_survey(db, booking)
+        survey = {"no_show_follow_up": AN.schedule_no_show(db, booking, now=now)}
     _audit(db, prog, actor, "program.appointment_attendance", booking, before,
            {"status": status, "completed_at": booking.completed_at.isoformat() if booking.completed_at else None})
     db.commit()

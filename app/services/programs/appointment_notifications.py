@@ -74,7 +74,8 @@ DEFAULTS = {
     "active_since": None,           # ISO UTC: appointments booked before this get no survey/reminders
 }
 STALE = {"confirmation": timedelta(hours=1), "updated": timedelta(hours=1), "cancelled": timedelta(hours=1),
-         "reminder": timedelta(hours=2), "survey": timedelta(days=3)}
+         "reminder": timedelta(hours=2), "survey": timedelta(days=3), "no_show": timedelta(hours=20)}
+NO_SHOW_DELAY_MINUTES = 30          # proposed default (owner add-on, Dec 5); BookIT settings can change it
 RETRY_STEPS = [timedelta(minutes=15), timedelta(minutes=60)]
 SAFE_PREWINDOW = (17, 45)           # "the preceding permitted time" = 5:45 PM
 
@@ -448,6 +449,74 @@ def schedule_survey(db: Session, booking, *, now: Optional[datetime] = None) -> 
     return {"scheduled": made, "due_at": due.isoformat() + "Z", "survey_id": sv.id}
 
 
+def _bookit(db: Session, lead) -> Dict:
+    try:
+        from app.services.programs import identity as _id
+        prog = _id.program_for_org(db, lead.organization_id)
+        import json as _json
+        return (_json.loads(prog.booking_policy_json or "{}").get("bookit") or {}) if prog else {}
+    except Exception:                                    # noqa: BLE001
+        return {}
+
+
+def schedule_no_show(db: Session, booking, *, now: Optional[datetime] = None) -> Dict:
+    """A CONFIRMED no-show (staff recorded it) -> one respectful "want another
+    time?" message, NO_SHOW_DELAY_MINUTES after the visit's scheduled end.
+    Only when the program switched no-show follow-up on. An empty note or an
+    expired calendar time never triggers it - only the recorded no-show."""
+    now = now or datetime.utcnow()
+    policy, lead = _policy_for_booking(db, booking)
+    if policy is None or lead is None:
+        return {"scheduled": 0, "reason": "no program appointment rules"}
+    bk = _bookit(db, lead)
+    if not bk.get("noshow_recovery"):
+        return {"scheduled": 0, "reason": "no-show follow-up is off"}
+    if (booking.status or "") != "no_show":
+        return {"scheduled": 0, "reason": "only a recorded no-show"}
+    s = settings(policy)
+    mins = int(getattr(booking, "appt_duration", None) or 45)
+    delay = int(bk.get("noshow_delay_minutes") or NO_SHOW_DELAY_MINUTES)
+    due = next_permitted(max(_start_utc(booking) + timedelta(minutes=mins + delay), now), s)
+    made = 0
+    for ch in channels(db, lead):
+        if _add(db, booking, lead, "no_show", ch, _version(booking), due):
+            made += 1
+    db.flush()
+    return {"scheduled": made, "due_at": due.isoformat() + "Z"}
+
+
+def _cancel_no_show(db: Session, booking, why: str) -> int:
+    n = 0
+    for r in (db.query(AppointmentNotification).filter(AppointmentNotification.booking_id == booking.id,
+                                                       AppointmentNotification.purpose == "no_show",
+                                                       AppointmentNotification.status.in_(OPEN)).all()):
+        r.status, r.reason = "skipped", why
+        n += 1
+    return n
+
+
+def _no_show_blocker(db: Session, booking, lead, since: datetime) -> Optional[str]:
+    """Anything that makes a "we missed you" message wrong now."""
+    from app.models.models import BookingLink
+    if (booking.status or "") != "no_show":
+        return "no longer recorded as a no-show"
+    if (lead.status or "").lower() in ("dnc", "do_not_contact", "opted_out"):
+        return "family asked not to be contacted"
+    newer = (db.query(BookingLink).filter(BookingLink.lead_id == lead.id, BookingLink.id != booking.id,
+                                          BookingLink.status.in_(("booked", "confirmed")),
+                                          BookingLink.booked_time > booking.booked_time).first())
+    if newer is not None:
+        return "already rebooked"
+    try:
+        from app.models.program_models import ProgramConversationTurn as T
+        replied = (db.query(T.id).filter(T.lead_id == lead.id, T.role == "family", T.created_at >= since).first())
+        if replied is not None:
+            return "the family replied - a person takes it from here"
+    except Exception:                                    # noqa: BLE001
+        pass
+    return None
+
+
 # ── the words ───────────────────────────────────────────────────────────────
 
 def _fields(db: Session, booking, lead, policy) -> Dict:
@@ -455,6 +524,14 @@ def _fields(db: Session, booking, lead, policy) -> Dict:
     from app.services.programs import booking_policy as BP
     adv = db.query(User).filter(User.id == booking.user_id).first()
     who = (adv.full_name if adv and adv.full_name else policy.get("host_name")) or "your advisor"
+    # Restland BookIT (Dec 5): with advisor identity on, the visit's host by name.
+    try:
+        from app.services.programs import identity as _id
+        prog = _id.program_for_org(db, lead.organization_id)
+        if prog is not None and _id.advisor_identity_on(prog):
+            who = _id.person_for(db, prog, lead, purpose="appointment") or who
+    except Exception:                                    # noqa: BLE001 - never stop a message over a name
+        pass
     bt = booking.booked_time.replace(tzinfo=None) if getattr(booking.booked_time, "tzinfo", None) else booking.booked_time
     home = getattr(booking, "meeting_type", None) == BP.HOME
     mt = getattr(booking, "meeting_type", None)
@@ -533,6 +610,11 @@ def compose(db: Session, row: AppointmentNotification, booking, lead, policy) ->
         text = ("Hi %s, a reminder that your %s with %s is %s: %s, %s. %s"
                 % (f["first_name"], f["title"], f["advisor"], lead_in, when, _where(f), _change_line(f)))
         subj = "Reminder: your %s on %s at %s" % (f["title"], f["date"], f["time"])
+    elif p == "no_show":
+        text = ("Hi %s, this is %s with Restland. We missed connecting for your appointment today. Would you "
+                "like to choose another time? We can meet in the office, by phone, or at your home. Just reply "
+                "here." % (f["first_name"], f["advisor"]))
+        subj = "Let's find another time"
     elif p == "survey":
         sv = db.query(AppointmentSurvey).filter(AppointmentSurvey.booking_id == booking.id).first()
         link = survey_url(db, lead.organization_id, sv.token) if sv else ""
@@ -571,6 +653,12 @@ def _still_valid(db: Session, row: AppointmentNotification, booking, lead, s: Di
             return "the visit has started"
     if row.purpose == "cancelled" and (booking.status or "") != "cancelled":
         return "appointment is no longer cancelled"
+    if row.purpose == "no_show":
+        if not _bookit(db, lead).get("noshow_recovery"):
+            return "no-show follow-up is off"
+        why = _no_show_blocker(db, booking, lead, row.created_at or (now - timedelta(days=1)))
+        if why:
+            return why
     if row.purpose == "survey":
         if not s["survey_enabled"]:
             return "survey invitations are off"

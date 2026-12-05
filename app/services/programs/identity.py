@@ -120,16 +120,54 @@ def override_allowed(prog: OutreachProgram, prof: LocationProfile, value: Option
     return bool(person) and v.startswith(person) and (prof.official_name or "").strip().lower() in v
 
 
-def display_name(prog: OutreachProgram, prof: LocationProfile) -> str:
-    if prof.email_display_name and override_allowed(prog, prof, prof.email_display_name):
+def advisor_identity_on(prog: OutreachProgram) -> bool:
+    """Restland BookIT (owner, Dec 5): families hear from their own advisor
+    instead of the program contact. Off until the owner approves the wording."""
+    try:
+        return bool((json.loads(prog.booking_policy_json or "{}").get("bookit") or {}).get("advisor_identity"))
+    except (ValueError, AttributeError):
+        return False
+
+
+def person_for(db: Session, prog: OutreachProgram, lead: Optional[Lead] = None, purpose: str = "case") -> str:
+    """Who the family hears from. With advisor identity on: the appointment's
+    host for appointment logistics, otherwise the family's own advisor (the
+    case owner - a covering host never replaces the family's advisor). Falls
+    back to the program contact when nobody is assigned. Never invented."""
+    default = (prog.primary_contact_name or "").strip()
+    if lead is None or db is None or not advisor_identity_on(prog):
+        return default
+    try:
+        from app.models.program_models import HandoffSheetRow as R
+        rows = (db.query(R).filter(R.organization_id == lead.organization_id, R.lead_id == lead.id,
+                                   R.assigned_to.isnot(None))
+                .order_by(R.assigned_at.desc().nullslast()).all())
+        appt_rows = [r for r in rows if r.tab == "Appointments"]
+        if purpose == "appointment" and appt_rows:
+            return appt_rows[0].assigned_to
+        for r in rows:
+            owner = json.loads(r.staff_json or "{}").get("case_owner")
+            if owner:
+                return owner
+        return rows[0].assigned_to if rows else default
+    except Exception:                                    # noqa: BLE001 - identity must never stop a send
+        return default
+
+
+def display_name(prog: OutreachProgram, prof: LocationProfile, person: Optional[str] = None) -> str:
+    base = (prog.primary_contact_name or "").strip()
+    if (person is None or person == base) and prof.email_display_name and \
+            override_allowed(prog, prof, prof.email_display_name):
         return prof.email_display_name
-    person = (prog.primary_contact_name or "").strip()
+    person = (person if person is not None else base).strip()
     return "%s | %s" % (person, prof.official_name) if person else prof.official_name
 
 
-def sms_signoff(prog: OutreachProgram, prof: LocationProfile) -> str:
-    own = prof.sms_identity_name if override_allowed(prog, prof, prof.sms_identity_name) else None
-    who = own or display_name(prog, prof)
+def sms_signoff(prog: OutreachProgram, prof: LocationProfile, person: Optional[str] = None) -> str:
+    base = (prog.primary_contact_name or "").strip()
+    own = prof.sms_identity_name if (person is None or person == base) and \
+        override_allowed(prog, prof, prof.sms_identity_name) else None
+    who = own or display_name(prog, prof, person)
     return "- %s" % who.replace(" | ", ", ")
 
 
@@ -142,12 +180,13 @@ def record_on_behalf(db: Session, lead: Lead, *, channel: str, actor_user_id: Op
         if prog is None:
             return
         prof = location_profile_for_lead(db, lead)
-        shown = display_name(prog, prof) if prof else (prog.primary_contact_name or "")
+        person = person_for(db, prog, lead)
+        shown = display_name(prog, prof, person) if prof else person
         from app.models.models import User
         actor = db.query(User).filter(User.id == actor_user_id).first() if actor_user_id else None
         who = (actor.full_name or actor.email) if actor else "automation"
         note = "Sent by %s on behalf of %s / %s." % (
-            who, prog.primary_contact_name or "the program contact", prof.official_name if prof else "no location")
+            who, person or "the program contact", prof.official_name if prof else "no location")
         from app.routers.audit_log_router import log_action
         log_action(db, lead.organization_id, actor_user_id or sender_user_id, "program.sent_on_behalf",
                    "lead", lead.id, details={"channel": channel, "customer_saw": shown,
@@ -192,11 +231,11 @@ def context_for(db: Session, lead: Lead, channel: str = "sms",
     rec = source_record_for_lead(db, lead)
     return {
         "ok": True, "program": prog, "profile": prof,
-        "display_name": display_name(prog, prof),
-        "sms_signoff": sms_signoff(prog, prof),
+        "display_name": display_name(prog, prof, person_for(db, prog, lead)),
+        "sms_signoff": sms_signoff(prog, prof, person_for(db, prog, lead)),
         "fields": location_fields(db, prog, prof, lead.first_name, reply,
                                   rec.campaign_family if rec else None, flyer_link,
-                                  last_name=getattr(lead, "last_name", None)),
+                                  last_name=getattr(lead, "last_name", None), person=person_for(db, prog, lead)),
     }
 
 
@@ -211,14 +250,14 @@ def full_name(first_name, last_name) -> str:
 
 def location_fields(db: Session, prog: OutreachProgram, prof, first_name, reply: str = "",
                     family: Optional[str] = None, flyer_link: Optional[str] = None,
-                    last_name: Optional[str] = None) -> Dict[str, str]:
+                    last_name: Optional[str] = None, person: Optional[str] = None) -> Dict[str, str]:
     """The fields a program message is rendered with - the ONE builder used by
     sending and by the campaign preview (#441)."""
     return {
             "first_name": (first_name or "").strip().title() or "there",
             "full_name": full_name(first_name, last_name),
             "location_name": prof.official_name,
-            "primary_contact_name": prog.primary_contact_name or "",
+            "primary_contact_name": (person if person else prog.primary_contact_name) or "",
             "reply_instructions": reply,
             "flyer_link": flyer_link or "",
             "location_website": prof.website or "",
@@ -451,12 +490,13 @@ def apply_sms_signoff(db: Session, lead: Lead, body: str) -> str:
     ctx = context_for(db, lead, channel="sms")
     if not ctx or not ctx.get("ok"):
         return body
-    return with_signoff(ctx["program"], ctx.get("profile"), body)
+    return with_signoff(ctx["program"], ctx.get("profile"), body, person_for(db, ctx["program"], lead))
 
 
-def with_signoff(prog: OutreachProgram, prof, body: str) -> str:
+def with_signoff(prog: OutreachProgram, prof, body: str, person: Optional[str] = None) -> str:
     """The sign-off rule, shared by sending and the campaign preview."""
-    signoff = sms_signoff(prog, prof)
+    base = (prog.primary_contact_name or "").strip()
+    signoff = sms_signoff(prog, prof) if (person is None or person == base) else sms_signoff(prog, prof, person)
     text = (body or "").rstrip()
     # Compared the way a person reads it: "&" = "and", spacing and case ignored.
     from app.services.programs.email_reply import _norm_sig
@@ -466,7 +506,7 @@ def with_signoff(prog: OutreachProgram, prof, body: str) -> str:
     # The message already introduces the person AND the location ("this is
     # Kerry Allan with <Location>", or a typed "Mike Simmons / Restland
     # Cemetery & Funeral Home"): a trailing sign-off would only repeat it.
-    person = (prog.primary_contact_name or "").strip()
+    person = (person if person is not None else (prog.primary_contact_name or "")).strip()
     if prof is not None and _norm_sig(prof.official_name) in text_n and (not person or _norm_sig(person) in text_n):
         return body
     # The sign-off goes BEFORE the opt-out line, which stays last.

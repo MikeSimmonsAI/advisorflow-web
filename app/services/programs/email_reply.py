@@ -98,7 +98,7 @@ def signature(db: Session, lead) -> str:
         prog = identity.program_for_org(db, lead.organization_id)
         prof = identity.location_profile_for_lead(db, lead)
         if prog is not None and prof is not None:
-            return identity.sms_signoff(prog, prof).lstrip("- ").strip()
+            return identity.sms_signoff(prog, prof, identity.person_for(db, prog, lead)).lstrip("- ").strip()
     except Exception:                                    # noqa: BLE001
         pass
     return ""

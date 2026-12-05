@@ -145,3 +145,16 @@ def test_rotation_skips_someone_who_is_off_and_flags_when_nobody_is_free(setter)
     got = {r[0]: _c(r, 12) for r in sheet[RS.APPOINTMENTS][1:]}
     assert got.get("a4", "") == ""
     assert db.query(BookitNotification).filter_by(kind="nobody_available", ref_id="a4").count() == 1
+
+
+def test_manager_report_lists_what_needs_a_decision(setter, sample_advisor):
+    from app.services.bookit import manager_report as MR
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    _live(db, prog)
+    r = MR.build(db, prog)
+    assert {a["id"] for a in r["outcomes_overdue"]} == {mine.id, other.id}      # past visits, no outcome
+    assert set(r["availability_not_configured"]) == {"Ann", "Bob"}
+    only_ann = MR.build(db, prog, team=["Ann"])
+    owner_of_mine = _appt(db, prog, mine.id)["assigned"]
+    assert all(a["assigned"] == "Ann" for a in only_ann["outcomes_overdue"])
+    assert only_ann["unassigned"]["appointments"] == [] and owner_of_mine
