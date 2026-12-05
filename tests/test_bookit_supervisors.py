@@ -59,3 +59,24 @@ def test_a_supervisor_login_is_fenced_to_bookit(db_session, sample_org, sample_a
     from app.models.models import User
     u = db_session.query(User).filter_by(email="sup9@example.com").one()
     assert WA.bookit_only_orgs(db_session, u) == {sample_org.id}
+
+
+def test_a_supervisor_login_can_only_move_appointments(monkeypatch):
+    """The read-only guard lets a supervisor through for /reassign and nothing else."""
+    from types import SimpleNamespace
+    import pytest as _pytest
+    from fastapi import HTTPException
+    from app.routers import restland_bookit_router as RB
+    monkeypatch.setattr(RB.core, "supervisor_code", lambda db, user: "SUP-002")
+    monkeypatch.setattr(RB.core, "is_view_only", lambda db, user: True)
+
+    def req(method, path):
+        return SimpleNamespace(method=method, url=SimpleNamespace(path=path))
+    RB._view_only_guard(req("GET", "/restland-bookit/work"), None, SimpleNamespace(id="u"))
+    RB._view_only_guard(req("POST", "/restland-bookit/appointments/a1/reassign"), None, SimpleNamespace(id="u"))
+    for m, p in (("POST", "/restland-bookit/sales"), ("PATCH", "/restland-bookit/appointments/a1"),
+                 ("POST", "/restland-bookit/appointments/a1/ticket"), ("PUT", "/restland-bookit/messaging"),
+                 ("POST", "/restland-bookit/sales/s1/approval"), ("POST", "/restland-bookit/appointments/a1/cancel")):
+        with _pytest.raises(HTTPException) as e:
+            RB._view_only_guard(req(m, p), None, SimpleNamespace(id="u"))
+        assert e.value.status_code == 403

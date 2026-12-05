@@ -1,4 +1,4 @@
-"""Family Needs Assessment, opportunities and production approval (Dec 5
+"""Family Needs Assessment, opportunities and production (Dec 5
 enhancement directive, sections 1, 8 and 9).
 
 - The assessment is structured server data, one per appointment. Saving it
@@ -9,9 +9,9 @@ enhancement directive, sections 1, 8 and 9).
 - Spaces available is calculated here (owned - occupied); the browser's
   number is ignored.
 - A version number guards against two people saving over each other.
-- Production is BookitSale. An opportunity's estimated value is never
-  counted as a sale. Supervisors and management approve or reject sales;
-  nobody approves their own.
+- Production is every recorded sale (BookitSale, closed). An opportunity's
+  estimated value is never counted as a sale. There is no approval step
+  (owner, Dec 5): the advisor who sold it owns it; supervisors see it.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.bookit_models import (APPROVAL_STATUSES, ASSESS_PRODUCT_LABELS, ASSESS_PRODUCTS, ASSESS_STATUS_LABELS,
+from app.models.bookit_models import (ASSESS_PRODUCT_LABELS, ASSESS_PRODUCTS, ASSESS_STATUS_LABELS,
                                       ASSESS_STATUSES, OPP_STATUSES, PRIORITIES, PTA_ASSESS, BookitAssessment,
                                       BookitOpportunity, BookitSale, BookitSaleLine)
 from app.services.bookit.core import MANAGEMENT, BookitError, Who, audit, cfg, notify, save_cfg
@@ -36,8 +36,7 @@ def options() -> Dict[str, Any]:
     return {"products": [{"key": k, "label": ASSESS_PRODUCT_LABELS[k]} for k in ASSESS_PRODUCTS],
             "statuses": [{"key": k, "label": ASSESS_STATUS_LABELS[k]} for k in ASSESS_STATUSES],
             "pta": [{"key": k, "label": k.replace("_", " ").capitalize()} for k in PTA_ASSESS],
-            "opportunity_statuses": list(OPP_STATUSES), "priorities": list(PRIORITIES),
-            "approval_statuses": list(APPROVAL_STATUSES)}
+            "opportunity_statuses": list(OPP_STATUSES), "priorities": list(PRIORITIES)}
 
 
 # ── small validators ───────────────────────────────────────────────────────
@@ -333,49 +332,6 @@ def save_opportunity(db: Session, org: str, w: Who, body: Dict[str, Any], opp_id
     return {"opportunity": new, "duplicate": False}
 
 
-# ── production approval ─────────────────────────────────────────────────────
-
-def can_approve(w: Who, s: BookitSale) -> bool:
-    who = s.closing_advisor or s.assigned_advisor
-    if w.name and who == w.name:
-        return False                                      # never your own
-    return w.manager or bool(w.supervisor and who in w.team)
-
-
-def decide(db: Session, org: str, w: Who, sale_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-    """approve | reject (reason) | request_correction (reason)."""
-    from app.services.bookit import sales as S
-    s = db.query(BookitSale).filter(BookitSale.organization_id == org, BookitSale.id == sale_id).first()
-    if s is None or not w.sees(s.closing_advisor, s.assigned_advisor):
-        raise BookitError("Not found.", 404)
-    if not can_approve(w, s):
-        raise BookitError("Only a supervisor or management approves production, and never their own.", 403)
-    if s.status != "closed":
-        raise BookitError("Only a closed sale is approved. A pending or void one isn't production.")
-    action = body.get("action")
-    to = {"approve": "approved", "reject": "rejected", "request_correction": "correction_requested"}.get(action)
-    if to is None:
-        raise BookitError("Choose approve, reject or request a correction.")
-    reason = _text(body.get("reason"), 1000)
-    if to != "approved" and not reason:
-        raise BookitError("Please explain why.")
-    if s.amount_missing and to == "approved":
-        raise BookitError("This sale has no amount yet. Request a correction instead.")
-    old = s.approval_status or "pending"
-    if old == to:
-        return {"sale": S.to_dict(s), "duplicate": True}
-    s.approval_status, s.approved_by, s.approved_at, s.approval_note = to, (w.name or w.user_name), datetime.utcnow(), reason
-    audit(db, org, w, "sale", s.id, "approval", "approval_status", old, to, reason)
-    who = s.closing_advisor or s.assigned_advisor
-    if who:
-        title = {"approved": "Sale approved", "rejected": "Sale rejected",
-                 "correction_requested": "Correction requested on a sale"}[to]
-        notify(db, org, who, "production_" + to, title, body=reason or "", ref_type="sale", ref_id=s.id,
-               dedupe="production:%s:%s:%s" % (s.id, to, s.approved_at.isoformat()))
-    db.flush()
-    return {"sale": S.to_dict(s), "duplicate": False}
-
-
 # ── goals ───────────────────────────────────────────────────────────────────
 
 def goals(prog) -> Dict[str, Any]:
@@ -416,9 +372,8 @@ def set_goals(db: Session, prog, w: Who, body: Dict[str, Any]) -> Dict[str, Any]
 # ── production ──────────────────────────────────────────────────────────────
 
 def production(db: Session, prog, w: Who, person: Optional[str] = None, today: Optional[date] = None) -> Dict[str, Any]:
-    """Recorded contracts only (status closed). Approved is the subset a
-    supervisor or management approved. Open opportunity value is shown on
-    its own line and never added to production."""
+    """Every recorded contract (status closed). Open opportunity value is
+    shown on its own line and never added to production."""
     org = prog.organization_id
     today = today or date.today()
     names = [person] if person else ([w.name] if (w.name and not w.manager and not w.supervisor) else None)
@@ -429,8 +384,7 @@ def production(db: Session, prog, w: Who, person: Optional[str] = None, today: O
     month0 = today.replace(day=1)
 
     def tot(xs):
-        return {"count": len(xs), "gross_cents": sum(x.net_cents or 0 for x in xs),
-                "approved_cents": sum(x.net_cents or 0 for x in xs if x.approval_status == "approved")}
+        return {"count": len(xs), "gross_cents": sum(x.net_cents or 0 for x in xs)}
 
     dated = [s for s in rows if s.sale_date]
     by_cat: Dict[str, int] = {}
@@ -457,8 +411,6 @@ def production(db: Session, prog, w: Who, person: Optional[str] = None, today: O
             "average_cents": (tot(rows)["gross_cents"] // len(rows)) if rows else None,
             "by_category": [{"category": k, "net_cents": v} for k, v in sorted(by_cat.items(), key=lambda x: -x[1])],
             "by_month": [{"month": k, "net_cents": v} for k, v in sorted(by_month.items())],
-            "pending_approval": sum(1 for s in rows if (s.approval_status or "pending") == "pending"),
-            "corrections_requested": sum(1 for s in rows if s.approval_status == "correction_requested"),
             "missing_amounts": sum(1 for s in rows if s.amount_missing),
             "monthly_goal_cents": goal,
             "goal_pct": (round(100.0 * month["gross_cents"] / goal, 1) if goal else None),

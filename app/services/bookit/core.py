@@ -60,6 +60,11 @@ class Who:
         self.team = list(team or [])                     # a supervisor's advisors (Dec 5)
         self.supervisor = supervisor                     # the supervisor's code, e.g. SUP-001
 
+    @property
+    def admin(self) -> bool:
+        """Management that may change settings - never a supervisor."""
+        return self.manager and not self.supervisor
+
     def sees(self, *assignees: Optional[str]) -> bool:
         """May this caller see a record assigned to any of these names?"""
         names = [a for a in assignees if a]
@@ -122,7 +127,10 @@ def who(db: Session, prog, user, manager: bool) -> Who:
         code, s = sup
         if not is_live(prog):
             raise BookitError("Restland BookIT isn't open for this login yet.", 403)
-        return Who(user, False, s.get("name"), None, view_only=True, team=list(s.get("team") or []), supervisor=code)
+        # Owner, Dec 5 4:34 PM: supervisors see ALL of BookIT (every advisor,
+        # every record) - their own team is shown first - and the one thing
+        # they can change is moving an appointment to someone else.
+        return Who(user, True, s.get("name"), None, view_only=True, team=list(s.get("team") or []), supervisor=code)
     if manager:
         if not is_live(prog) and not previewer(prog, user):
             raise BookitError("Restland BookIT isn't open for this login yet.", 403)

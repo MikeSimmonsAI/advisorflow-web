@@ -25,12 +25,15 @@ def _view_only_guard(request: Request, db: Session = Depends(get_db), user: User
     nothing (FSA Coach questions excepted - they change no record)."""
     if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.rstrip("/").endswith("/coach"):
         return
-    # A supervisor's one write: approving or rejecting their team's production
-    # (Dec 5 directive s10). The service re-checks supervisor + team + not-own.
-    if request.method == "POST" and request.url.path.rstrip("/").endswith("/approval") and \
+    # A supervisor's one write (owner, Dec 5): moving an appointment to someone
+    # else on the booking team. The service re-checks who may move what.
+    if request.method == "POST" and request.url.path.rstrip("/").endswith("/reassign") and \
             core.supervisor_code(db, user):
         return
     if core.is_view_only(db, user):
+        if core.supervisor_code(db, user):
+            raise HTTPException(status_code=403, detail="Supervisors can see everything and move appointments "
+                                                        "(Hand off). Other changes are made by the advisor.")
         raise HTTPException(status_code=403, detail="This is the test login - it shows the advisor's side but can't change anything.")
 
 
@@ -63,6 +66,12 @@ def _run(db: Session, fn, *a, **k):
     except (core.BookitError, TB.BoardError) as e:
         db.rollback()
         raise HTTPException(status_code=getattr(e, "status", 400), detail=str(e))
+
+
+def _admin(w) -> None:
+    """Owner/management settings - not supervisors (who read everything else)."""
+    if not w.admin:
+        raise HTTPException(status_code=403, detail="Management only.")
 
 
 def _mgr(w) -> None:
@@ -701,7 +710,7 @@ def get_test_login(response: Response, db: Session = Depends(get_db), user: User
     _nostore(response)
     from app.services.bookit import logins
     prog, w = _ctx(db, user)
-    _mgr(w)
+    _admin(w)
     return logins.test_login(db, prog)
 
 
@@ -741,7 +750,7 @@ def coach_usage(response: Response, db: Session = Depends(get_db), user: User = 
     _nostore(response)
     from app.services.bookit import coach
     prog, w = _ctx(db, user)
-    _mgr(w)
+    _admin(w)
     return coach.usage_report(db, prog)
 
 
@@ -756,7 +765,7 @@ def coach_settings(body: Body, db: Session = Depends(get_db), user: User = Depen
 def get_settings(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
     _nostore(response)
     prog, w = _ctx(db, user)
-    _mgr(w)
+    _admin(w)
     c = core.cfg(prog)
     return {"live_for_team": bool(c.get("live")), "campaigns": c.get("campaigns") or {}}
 
@@ -978,12 +987,6 @@ def update_opportunity(opp_id: str, body: Body, db: Session = Depends(get_db),
     return _run(db, assessment.save_opportunity, db, prog.organization_id, w, body.data, opp_id)
 
 
-@router.post("/sales/{sale_id}/approval")
-def sale_approval(sale_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
-    """Body.data: action (approve | reject | request_correction), reason."""
-    prog, w = _ctx(db, user)
-    return _run(db, assessment.decide, db, prog.organization_id, w, sale_id, body.data)
-
 
 @router.get("/production")
 def production(response: Response, person: Optional[str] = None, db: Session = Depends(get_db),
@@ -1067,7 +1070,7 @@ def handoff_options(row_id: str, response: Response, db: Session = Depends(get_d
     return {"host": owner, "case_owner": vals.get("case_owner") or owner, "history": vals.get("handoffs") or [],
             "appointment": {k: appt.get(k) for k in ("family", "date", "time", "visit", "how", "status")},
             "candidates": availability.candidates(db, prog, appt) if appt else [],
-            "can_hand_off": w.manager or owner == w.name}
+            "can_hand_off": w.manager or owner == w.name}  # managers and supervisors: anyone's
 
 
 @router.post("/appointments/{row_id}/reassign")
@@ -1091,7 +1094,7 @@ def get_messaging(response: Response, db: Session = Depends(get_db), user: User 
     """The switches and the exact wording families would get, with a real advisor's name."""
     _nostore(response)
     prog, w = _ctx(db, user)
-    _mgr(w)
+    _admin(w)
     names = core.team_names(db, prog.organization_id, active_only=True)
     ex = names[0] if names else "Your advisor"
     base = (prog.primary_contact_name or "").strip()
@@ -1139,3 +1142,14 @@ def manager_report(response: Response, db: Session = Depends(get_db), user: User
     if not (w.manager or w.supervisor):
         raise HTTPException(status_code=403, detail="Management only.")
     return MR.build(db, prog, team=None if w.manager else w.team)
+
+
+@router.get("/scorecards")
+def scorecards(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Every advisor's card, each supervisor's team totals (the caller's own
+    team first) and the company totals. Supervisors and management."""
+    from app.services.bookit import scorecards as SC
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    _mgr(w)
+    return SC.build(db, prog, w)

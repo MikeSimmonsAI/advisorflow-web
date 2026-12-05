@@ -72,19 +72,9 @@ def test_handoff_coverage_keeps_the_case_and_survives_the_sync(setter, sample_ad
     with pytest.raises(core.BookitError):
         AV.reassign(db, prog, ann, mine.id, dict(body, scope=None))             # scope is required
     db.rollback()
-    with pytest.raises(core.BookitError) as e:
-        AV.reassign(db, prog, ann, mine.id, body)                                # Bob hasn't set availability
-    assert "availability" in str(e.value)
-    db.rollback()
+    # availability settings never block a handoff (owner, Dec 5 4:34 PM)
     a = _appt(db, prog, mine.id)
-    AV.save(db, prog, bob, "Bob", {"weekly": ALL_WEEK, "add_off": {"from": a["date"], "to": a["date"]}})
-    db.commit()
-    with pytest.raises(core.BookitError) as e:
-        AV.reassign(db, prog, ann, mine.id, body)                                # Bob is off that day
-    assert "Off" in str(e.value)
-    db.rollback()
-    off_id = AV.of(prog, "Bob")["off"][0]["id"]
-    AV.save(db, prog, bob, "Bob", {"remove_off": off_id})
+    AV.save(db, prog, bob, "Bob", {"weekly": {}, "add_off": {"from": a["date"], "to": a["date"]}})
     db.commit()
     out = AV.reassign(db, prog, ann, mine.id, body)
     db.commit()
@@ -105,14 +95,34 @@ def test_handoff_coverage_keeps_the_case_and_survives_the_sync(setter, sample_ad
     assert json.loads(rec.staff_json)["handoffs"][0]["reason"] == "Out sick"
 
 
+def test_nobody_is_double_booked_and_a_supervisor_moves_anyones(setter, sample_advisor):
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    _live(db, prog)
+    # Bob's own visit at the same time as Ann's -> Bob can't take Ann's
+    a, o = _appt(db, prog, mine.id), _appt(db, prog, other.id)
+    clash = {"assigned": "Ann", "date": o["date"], "time": o["time"], "visit": "office"}
+    pick = {c["advisor"]: c for c in AV.candidates(db, prog, clash)}
+    assert pick["Bob"]["eligible"] is False and "Already booked" in pick["Bob"]["why"]
+    pol = json.loads(prog.booking_policy_json)
+    pol["bookit"]["supervisors"] = {"SUP-002": {"name": "Kirk Taylor", "user_id": "u-kirk", "team": ["Bob"]}}
+    prog.booking_policy_json = json.dumps(pol)
+    db.commit()
+    kirk = core.who(db, prog, _U("u-kirk"), manager=False)
+    assert kirk.manager and kirk.view_only and kirk.supervisor == "SUP-002" and not kirk.admin
+    assert kirk.sees("Ann") and kirk.sees("Bob")                                 # sees everyone
+    owner = a["assigned"]
+    to = "Bob" if owner == "Ann" else "Ann"
+    out = AV.reassign(db, prog, kirk, mine.id, {"to": to, "scope": "appointment", "reason": "Covering"})
+    assert out["host"] == to
+
+
 def test_whole_family_transfer(setter, sample_advisor):
     db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
     _live(db, prog)
     boss = core.who(db, prog, _U("owner"), manager=True)
     owner = _appt(db, prog, mine.id)["assigned"]
     to = "Bob" if owner == "Ann" else "Ann"
-    out = AV.reassign(db, prog, boss, mine.id, {"to": to, "scope": "case", "reason": "Leaving the team",
-                                                "override_unconfigured": True})
+    out = AV.reassign(db, prog, boss, mine.id, {"to": to, "scope": "case", "reason": "Leaving the team"})
     db.commit()
     assert out["case_owner"] == to and "case_owner" not in json.loads(
         db.query(R).filter_by(organization_id=org.id, row_id=mine.id).one().staff_json)
@@ -158,3 +168,27 @@ def test_manager_report_lists_what_needs_a_decision(setter, sample_advisor):
     owner_of_mine = _appt(db, prog, mine.id)["assigned"]
     assert all(a["assigned"] == "Ann" for a in only_ann["outcomes_overdue"])
     assert only_ann["unassigned"]["appointments"] == [] and owner_of_mine
+
+
+def test_scorecards_put_my_team_first_and_show_company_money(setter, sample_advisor):
+    from app.services.bookit import sales, scorecards as SC
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    _live(db, prog)
+    pol = json.loads(prog.booking_policy_json)
+    pol["bookit"]["supervisors"] = {"SUP-001": {"name": "Donald Sharp", "user_id": "u-don", "team": ["Ann"]},
+                                    "SUP-003": {"name": "Mike Tisdale", "user_id": "u-tis", "team": ["Bob"]}}
+    prog.booking_policy_json = json.dumps(pol)
+    db.commit()
+    ann = core.who(db, prog, _U("u-ann"), manager=False)
+    sales.record(db, org.id, ann, {"idempotency_key": "k9", "sale_date": date.today().isoformat(), "lines": [
+        {"category": "Memorial / marker", "quantity": 1, "unit_price": "1,500"}]},
+        {"lead_id": mine.lead_id, "appointment_id": mine.id, "assigned_advisor": "Ann"})
+    db.commit()
+    tis = core.who(db, prog, _U("u-tis"), manager=False)
+    sc = SC.build(db, prog, tis)
+    assert sc["teams"][0]["code"] == "SUP-003" and sc["teams"][0]["mine"]          # his team first
+    assert sc["advisors"][0]["advisor"] == "Bob" and sc["advisors"][0]["on_my_team"]
+    assert {a["advisor"] for a in sc["advisors"]} == {"Ann", "Bob"}                 # everyone is listed
+    assert sc["company"]["sales_month_cents"] == 150000
+    don = next(t for t in sc["teams"] if t["code"] == "SUP-001")
+    assert don["totals"]["sales_month_cents"] == 150000 and sc["teams"][0]["totals"]["sales_month_cents"] == 0

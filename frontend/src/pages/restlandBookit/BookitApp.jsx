@@ -21,7 +21,13 @@ const ADVISOR_NAV = [
   ['notifications', 'Notifications'], ['availability', 'My Availability'], ['profile', 'My Profile'],
 ]
 // Operations: management only (owner, Nov 26: the 6 Blocks belong with the advisor's own work).
-const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Supervisor Teams'], ['command', 'Management']]
+const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Team Scorecards'], ['command', 'Management']]
+// Supervisors (owner, Dec 5 4:34 PM): see everything, their own team first;
+// the one thing they change is moving an appointment to someone else.
+const SUP_NAV = [['', 'Team Scorecards'], ['appointments', 'Appointments'], ['calendar', 'Calendar'], ['follow-ups', 'Follow-Ups'],
+  ['families', 'Families'], ['evo6', 'File Review 6 Block'], ['add-leads', 'At-Need 6 Block'], ['service', 'Service Requests'],
+  ['sales', 'Sales & Revenue'], ['performance', 'Performance'], ['notifications', 'Notifications']]
+const OPS_SUP = [['advisors', 'Team'], ['command', 'Management']]
 // Management is one menu item; its four screens are tabs inside it.
 const MANAGEMENT = [['command', 'Command Center'], ['team', 'Advisor Management'], ['audit', 'Activity Audit'], ['settings', 'Settings']]
 const MANAGEMENT_KEYS = MANAGEMENT.map(([p]) => p)
@@ -38,7 +44,7 @@ const HEADINGS = {
   profile: ['My Profile', 'Your account', 'Your account'],
   availability: ['My Availability', 'Your hours, days off and visit types', 'Hours, days off and visit types'],
   advisors: ['Team', 'Advisors and their work', 'Advisors and their work'],
-  'my-team': ['My Team', 'Today, upcoming and missed', 'Each supervisor’s team'],
+  'my-team': ['Team Scorecards', 'Your team first, then everyone', 'Every team and the company'],
   'add-leads': ['At-Need 6 Block', 'At-need families', 'At-need families'],
   service: ['Service Requests', 'Family requests', 'Family requests'],
   sales: ['Sales & Revenue', 'Your recorded sales', 'Every advisor'],
@@ -92,9 +98,10 @@ export default function BookitApp() {
 
   const sub = loc.pathname.slice(BASE.length).replace(/^\//, '').split('/')[0]
   const manager = !!me?.me?.manager
-  const supervisor = !!me?.me?.supervisor              // reads their own team only (Dec 5)
-  const head = supervisor ? HEADINGS['my-team'] : HEADINGS[sub]
+  const supervisor = !!me?.me?.supervisor              // sees everything; moves appointments only (Dec 5)
+  const head = supervisor && sub === '' ? HEADINGS['my-team'] : HEADINGS[sub]
   const inManagement = MANAGEMENT_KEYS.includes(sub)
+  const mgmtTabs = supervisor ? MANAGEMENT.filter(([p]) => p === 'command' || p === 'audit') : MANAGEMENT
   const ctx = useMemo(() => ({ me, say, refresh, tick, go, base: BASE, toolbar }), [me, say, refresh, tick, go, toolbar])
 
   if (err) {
@@ -120,14 +127,13 @@ export default function BookitApp() {
         </header>
         <aside className="bk-rail" aria-label="BookIT navigation">
           <div className="caption">{supervisor ? 'Supervisor' : 'Advisor workspace'}</div>
-          {supervisor && <button className="bk-nav on" onClick={() => go('')} aria-current="page"><span>My Team</span></button>}
-          {!supervisor && ADVISOR_NAV.map(([p, l]) => (
+          {(supervisor ? SUP_NAV : ADVISOR_NAV).map(([p, l]) => (
             <button key={p} className={'bk-nav' + (sub === p ? ' on' : '')} onClick={() => go(p)} aria-current={sub === p ? 'page' : undefined}>
               <span>{l}</span>{p === 'notifications' && unread > 0 && <span className="badge err">{unread}</span>}
             </button>
           ))}
           {manager && <div className="caption">Operations</div>}
-          {(manager ? OPS_MANAGER : []).map(([p, l]) => {
+          {(supervisor ? OPS_SUP : manager ? OPS_MANAGER : []).map(([p, l]) => {
             const on = p === 'command' ? inManagement : sub === p
             return <button key={p} className={'bk-nav' + (on ? ' on' : '')} onClick={() => go(p)} aria-current={on ? 'page' : undefined}><span>{l}</span></button>
           })}
@@ -141,16 +147,11 @@ export default function BookitApp() {
               <div><p className="muted">Restland · {manager ? head[2] : head[1]}</p><h1>{head[0]}</h1></div>
               <div className="bk-toolbar-slot" ref={setToolbar} />
             </div>}
-            {me && manager && inManagement && <div className="bk-subtabs" role="tablist">{MANAGEMENT.map(([p, l]) =>
+            {me && manager && inManagement && <div className="bk-subtabs" role="tablist">{mgmtTabs.map(([p, l]) =>
               <button key={p} role="tab" aria-selected={sub === p} className={'bk-btn' + (sub === p ? ' pri' : '')} onClick={() => go(p)}>{l}</button>)}</div>}
-            {!me ? <div className="bk-card"><div className="bk-skel" /><div className="bk-skel" style={{ width: '70%' }} /></div> : supervisor ? (
+            {!me ? <div className="bk-card"><div className="bk-skel" /><div className="bk-skel" style={{ width: '70%' }} /></div> : (
               <Routes>
-                <Route index element={<S.TeamGlance />} />
-                <Route path="*" element={<Navigate to={BASE} replace />} />
-              </Routes>
-            ) : (
-              <Routes>
-                <Route index element={<S.MyDay />} />
+                <Route index element={supervisor ? <S.Scorecards /> : <S.MyDay />} />
                 <Route path="appointments" element={<S.Appointments />} />
                 <Route path="calendar" element={<S.Calendar />} />
                 <Route path="follow-ups" element={<S.FollowUps />} />
@@ -164,11 +165,11 @@ export default function BookitApp() {
                 <Route path="profile" element={<S.Profile />} />
                 <Route path="availability" element={<S.Availability />} />
                 {me.me.manager && <Route path="advisors" element={<S.Advisors />} />}
-                {me.me.manager && <Route path="my-team" element={<S.TeamGlance />} />}
+                {me.me.manager && <Route path="my-team" element={<S.Scorecards />} />}
                 {me.me.manager && <Route path="command" element={<S.Command />} />}
-                {me.me.manager && <Route path="team" element={<S.Team />} />}
+                {me.me.manager && !supervisor && <Route path="team" element={<S.Team />} />}
                 {me.me.manager && <Route path="audit" element={<S.Audit />} />}
-                {me.me.manager && <Route path="settings" element={<S.Settings />} />}
+                {me.me.manager && !supervisor && <Route path="settings" element={<S.Settings />} />}
                 <Route path="*" element={<Navigate to={BASE} replace />} />
               </Routes>
             )}
