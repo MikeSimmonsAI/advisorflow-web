@@ -233,21 +233,21 @@ SCOPES = ("appointment", "case")
 
 
 def candidates(db: Session, prog, appt: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Every active advisor and whether they can take this appointment."""
+    """Everyone on the booking team and whether they can take this visit.
+    Owner, Dec 5 4:34 PM: anyone can take it unless they already have a
+    visit at that time. Availability settings don't block a handoff."""
     when = _when(appt)
     out = []
     for n in team_names(db, prog.organization_id, active_only=True):
         if n == appt.get("assigned"):
             continue
-        ok, why = (check(prog, n, when, visit=appt.get("visit") or appt.get("how")) if when else (None, "No time"))
         clash = None
         if when is not None:
             clash = next((x for x in _appts(db, prog, n) if _booked(x) and _when(x) and
                           abs((_when(x) - when).total_seconds()) < 3600), None)
-        if clash is not None:
-            ok, why = False, "Already booked at %s" % (clash.get("time") or "")
-        out.append({"advisor": n, "eligible": ok is not False, "configured": ok is not None,
-                    "why": why or ("Available" if ok else "")})
+        out.append({"advisor": n, "eligible": clash is None, "configured": True,
+                    "why": "Already booked at %s" % (clash.get("time") or "") if clash is not None else "Free then"})
+    out.sort(key=lambda c: (not c["eligible"], c["advisor"]))
     return out
 
 
@@ -265,8 +265,8 @@ def reassign(db: Session, prog, w: Who, appt_id: str, body: Dict[str, Any]) -> D
 
     org = prog.organization_id
     b, owner = workflow.appointment(db, prog, w, appt_id)
-    if not w.manager and owner != w.name:
-        raise BookitError("You can hand off your own appointments. Ask management to move someone else's.", 403)
+    if not w.manager and owner != w.name:            # managers and supervisors: anyone's
+        raise BookitError("You can hand off your own appointments. Ask a supervisor to move someone else's.", 403)
     to = (body.get("to") or "").strip()
     scope = body.get("scope")
     reason = (body.get("reason") or "").strip()[:500]
@@ -289,9 +289,6 @@ def reassign(db: Session, prog, w: Who, appt_id: str, body: Dict[str, Any]) -> D
     pick = next((c for c in candidates(db, prog, appt) if c["advisor"] == to), None)
     if pick is None or not pick["eligible"]:
         raise BookitError("%s can't take it: %s." % (to, (pick or {}).get("why") or "not available"), 409)
-    if not pick["configured"] and not (w.manager and body.get("override_unconfigured")):
-        raise BookitError("%s hasn't set their availability yet, so BookIT can't confirm they're free. "
-                          "Management can still assign it." % to, 409)
 
     vals = json.loads(rec.staff_json or "{}")
     case_owner = vals.get("case_owner") or owner

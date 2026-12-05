@@ -93,28 +93,16 @@ def test_opportunities_are_private_and_estimates_are_never_production(setter, sa
     assert p["open_opportunities"] == 3 and p["open_opportunity_value_cents"] == 125000
 
 
-def test_supervisor_approves_team_production_never_their_own(setter, sample_advisor):
+def test_production_counts_every_recorded_sale_and_goals_are_never_invented(setter, sample_advisor):
     db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
     _live(db, prog)
     ann = core.who(db, prog, _U("u-ann"), manager=False)
     s = sales.record(db, org.id, ann, {"idempotency_key": "k1", "lines": [
         {"category": "Memorial / marker", "quantity": 1, "unit_price": "2,000"}]},
         {"lead_id": mine.lead_id, "appointment_id": mine.id, "assigned_advisor": "Ann"})["sale"]
-    assert s["approval_status"] == "pending"
-    with pytest.raises(core.BookitError):                         # an advisor can't approve
-        A.decide(db, org.id, ann, s["id"], {"action": "approve"})
-    sup = core.Who(_U("u-sup"), False, "Kirk", None, view_only=True, team=["Ann"], supervisor="SUP-002")
-    other_sup = core.Who(_U("u-sup2"), False, "Don", None, view_only=True, team=["Bob"], supervisor="SUP-001")
-    with pytest.raises(core.BookitError):
-        A.decide(db, org.id, other_sup, s["id"], {"action": "approve"})
-    with pytest.raises(core.BookitError):                         # rejecting needs a reason
-        A.decide(db, org.id, sup, s["id"], {"action": "reject"})
-    out = A.decide(db, org.id, sup, s["id"], {"action": "approve"})
-    assert out["sale"]["approval_status"] == "approved" and out["sale"]["approved_by"] == "Kirk"
-    assert A.decide(db, org.id, sup, s["id"], {"action": "approve"})["duplicate"]
-    assert db.query(BookitNotification).filter_by(recipient="Ann", kind="production_approved").count() == 1
+    assert "approval_status" not in s                                           # no approval step (owner, Dec 5)
     p = A.production(db, prog, ann)
-    assert p["month"]["gross_cents"] == 200000 and p["all"]["approved_cents"] == 200000
+    assert p["month"]["gross_cents"] == 200000 and p["all"]["count"] == 1
     assert p["monthly_goal_cents"] is None and p["goal_pct"] is None              # no invented goal
     boss = core.who(db, prog, _U("owner"), manager=True)
     A.set_goals(db, prog, boss, {"advisors": {"Ann": "4,000"}})

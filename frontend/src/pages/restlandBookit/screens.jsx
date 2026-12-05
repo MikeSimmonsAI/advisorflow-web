@@ -390,7 +390,8 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
   const reload = () => api.get(R + '/appointments/' + encodeURIComponent(id)).then(setD).catch(() => {})
   return (
     <Panel title={a.family || 'Appointment'} sub={`${fmtDate(a.date)} · ${fmtTime(a.time)} CT · ${(VISIT[a.visit] || VISIT.unknown)[0]}`} onClose={onClose}
-      foot={mode === 'view' && <>
+      foot={mode === 'view' && (me.me.view_only ? (/^(Booked|Confirmed)/.test(a.status || '') && !a.outcome && me.me.supervisor
+        ? <button className="bk-btn pri" onClick={() => setMode('handoff')}>Hand off</button> : null) : <>
         {a.phone && <a className="bk-btn" href={'tel:' + a.phone}><Icon name="phone" />Call</a>}
         {a.phone && <a className="bk-btn" href={'sms:' + a.phone}><Icon name="text" />Text</a>}
         {a.email && <a className="bk-btn" href={'mailto:' + a.email}><Icon name="mail" />Email</a>}
@@ -399,7 +400,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
           <button className="bk-btn" onClick={() => setMode('move')}>Reschedule</button>
           <button className="bk-btn" onClick={() => setMode('cancel')}>Cancel</button></>}
         <button className="bk-btn" onClick={() => setMode('sale')}><Icon name="dollar" />Record sale</button>
-        <button className="bk-btn pri" onClick={() => setMode('close')}><Icon name="check" />{d.disposition?.closed_at ? 'View ticket' : 'Close ticket'}</button></>}>
+        <button className="bk-btn pri" onClick={() => setMode('close')}><Icon name="check" />{d.disposition?.closed_at ? 'View ticket' : 'Close ticket'}</button></>)}>
       {mode === 'handoff' && <Handoff id={id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'move' && <MoveAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'cancel' && <CancelAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
@@ -420,7 +421,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
             {d.sales?.length > 0 && <><dt>Sales</dt><dd>{d.sales.map(s => <div key={s.id}>{usd(s.net_cents)} · {label(s.status)}{s.contract_ref ? ' · ' + s.contract_ref : ''}</div>)}</dd></>}
           </dl>
         </div>
-        <UpdateBlock d={d} onSaved={reload} setMode={setMode} />
+        {!me.me.view_only && <UpdateBlock d={d} onSaved={reload} setMode={setMode} />}
         <div className="bk-card"><h2>Conversation<small>last {d.conversation.length}</small></h2>
           {d.conversation.length === 0 ? <Empty>No messages yet.</Empty> : d.conversation.slice(0, 20).map((m, i) => (
             <div key={i} className={'bk-msg ' + m.dir}>{m.body}<small>{m.channel} · {fmtStamp(m.at)}</small></div>))}
@@ -613,8 +614,8 @@ function UpdateBlock({ d, onSaved, setMode }) {
             <div className="bk-field gold"><label>Sold?</label>{sel('sold', me.choices.sold)}</div>
             <div className="bk-field gold"><label>What was sold</label><input value={v.sold_what} onChange={e => set('sold_what', e.target.value)} /></div>
           </div>
-          {(d.sales || []).map(x => <div key={x.id} className="bk-line flat"><span>{usd(x.net_cents)} · {label(x.status)} · {(x.lines || []).map(l => l.category + (l.quantity > 1 ? ' × ' + l.quantity : '')).join(', ')}{x.sale_date ? ' · ' + fmtDate(x.sale_date) : ''}</span><Pill>{label(x.approval_status || 'pending')}</Pill></div>)}
-          {v.sold === 'Yes' && <p className="faint">Record each product with its amount so it counts in production and goes to your supervisor for approval.</p>}
+          {(d.sales || []).map(x => <div key={x.id} className="bk-line flat"><span>{usd(x.net_cents)} · {label(x.status)} · {(x.lines || []).map(l => l.category + (l.quantity > 1 ? ' × ' + l.quantity : '')).join(', ')}{x.sale_date ? ' · ' + fmtDate(x.sale_date) : ''}</span></div>)}
+          {v.sold === 'Yes' && <p className="faint">Record each product with its amount so it counts in your production.</p>}
           <button className="bk-btn" onClick={() => setMode('sale')}><Icon name="dollar" />Record products and amounts</button></>, true)}
         {sec('Next steps', <div className="bk-grid g2">
           <div className="bk-field gold"><label>Next action</label><input value={v.next_action} onChange={e => set('next_action', e.target.value)} placeholder="e.g. Call back with memorial options" /></div>
@@ -1337,9 +1338,9 @@ export function Sales() {
         <div className="bk-card"><h2>By product category</h2><Bars data={perf.closed_value_by_category_cents} labels={{}} /></div>
       </div>
       <div className="bk-card"><h2>Sales<small>{d.sales.length}</small></h2>
-        {d.sales.length === 0 ? <Empty>No sales recorded yet.</Empty> : <div className="bk-scroll"><table className="bk-table"><thead><tr><th>Date</th><th>Net</th><th>Status</th><th>Source</th><th>Closing advisor</th><th>Contract</th><th>Approval</th></tr></thead>
+        {d.sales.length === 0 ? <Empty>No sales recorded yet.</Empty> : <div className="bk-scroll"><table className="bk-table"><thead><tr><th>Date</th><th>Net</th><th>Status</th><th>Source</th><th>Closing advisor</th><th>Contract</th></tr></thead>
           <tbody>{d.sales.map(s => <tr key={s.id} className="click" onClick={() => setOpen(s.id)}><td>{fmtDate(s.sale_date)}</td><td className="money">{usd(s.net_cents)}</td>
-            <td>{label(s.status)}{s.amount_missing ? ' · amount missing' : ''}</td><td>{label(s.acquisition_source)}</td><td>{s.closing_advisor}</td><td>{s.contract_ref}</td><td>{s.approval_status ? <Pill>{label(s.approval_status)}</Pill> : '—'}</td></tr>)}</tbody></table></div>}</div>
+            <td>{label(s.status)}{s.amount_missing ? ' · amount missing' : ''}</td><td>{label(s.acquisition_source)}</td><td>{s.closing_advisor}</td><td>{s.contract_ref}</td></tr>)}</tbody></table></div>}</div>
       <MyProduction />
       <Opportunities />
       {rec && <Panel title="Record a sale" onClose={() => setRec(false)}><PickAppointment onPick={id => setRec(id)} />{typeof rec === 'string' && <SaleEditor appointmentId={rec} onDone={() => { setRec(false); refresh() }} onCancel={() => setRec(false)} />}</Panel>}
@@ -1356,23 +1357,6 @@ function PickAppointment({ onPick }) {
     <option value="">Pick an attended appointment</option>{done.map(a => <option key={a.id} value={a.id}>{a.family} · {fmtDate(a.date)}</option>)}</select></div>)
 }
 
-function Approval({ s, onSaved }) {
-  const { say, me } = useBk()
-  const [why, setWhy] = useState('')
-  const mine = me.me.name && (s.closing_advisor || s.assigned_advisor) === me.me.name
-  const can = (me.me.manager || me.me.supervisor) && !mine && s.status === 'closed'
-  const go = async action => { if (await send(() => api.post(R + '/sales/' + s.id + '/approval', { data: { action, reason: why } }), say,
-    action === 'approve' ? 'Sale approved.' : action === 'reject' ? 'Sale rejected.' : 'Correction requested.')) onSaved() }
-  return (<div className="bk-card" style={{ marginBottom: 12 }}><h2>Production approval<small>{label(s.approval_status || 'pending')}</small></h2>
-    {s.approved_by && <p className="faint">{label(s.approval_status)} by {s.approved_by} · {fmtStamp(s.approved_at)}{s.approval_note ? ' · ' + s.approval_note : ''}</p>}
-    {can ? <><div className="bk-field"><label>Reason (needed to reject or ask for a correction)</label><input value={why} onChange={e => setWhy(e.target.value)} /></div>
-      <div className="bk-actions"><button className="bk-btn pri" onClick={() => go('approve')}>Approve</button>
-        <button className="bk-btn" onClick={() => go('request_correction')}>Request correction</button>
-        <button className="bk-btn" onClick={() => go('reject')}>Reject</button></div></>
-      : <p className="faint">{mine ? 'Your own sales are approved by your supervisor or management.' : 'Approved by a supervisor or management.'}</p>}
-  </div>)
-}
-
 function SalePanel({ s, onClose, onSaved, manager }) {
   const { say } = useBk()
   const [reason, setReason] = useState('')
@@ -1385,7 +1369,6 @@ function SalePanel({ s, onClose, onSaved, manager }) {
         <dt>Discounts</dt><dd className="money">{usd(s.discount_cents, { cents: true })}</dd><dt>Net</dt><dd className="money"><b>{usd(s.net_cents, { cents: true })}</b></dd>
         <dt>Contract</dt><dd>{s.contract_ref || '—'}</dd><dt>Closing advisor</dt><dd>{s.closing_advisor}</dd><dt>Referring advisor</dt><dd>{s.referring_advisor || '—'}</dd>
         <dt>Booking</dt><dd>{label(s.booking_source)}</dd><dt>Campaign</dt><dd>{s.campaign_key || '—'}</dd></dl></div>
-      <Approval s={s} onSaved={() => { onSaved(); onClose() }} />
       {manager ? <div className="bk-card"><h2>Correction (management)</h2>
         <div className="bk-field"><label>Status</label><select value={st} onChange={e => setSt(e.target.value)}>{['closed', 'pending', 'void'].map(x => <option key={x}>{x}</option>)}</select></div>
         <div className="bk-field"><label>Reason (required)</label><input value={reason} onChange={e => setReason(e.target.value)} /></div>
@@ -1405,9 +1388,9 @@ function MyProduction({ person }) {
     <div className="bk-metrics compact">
       <Kpi l="Today" v={usd(p.today.gross_cents)} s={num(p.today.count) + ' sales'} />
       <Kpi l="This week" v={usd(p.week.gross_cents)} s={num(p.week.count) + ' sales'} />
-      <Kpi l="This month" v={usd(p.month.gross_cents)} s={'approved ' + usd(p.month.approved_cents)} />
+      <Kpi l="This month" v={usd(p.month.gross_cents)} s={num(p.month.count) + ' sales'} />
       <Kpi l="Monthly goal" v={p.monthly_goal_cents ? usd(p.monthly_goal_cents) : 'Not set'} s={p.goal_pct != null ? p.goal_pct + '% reached' : 'Set by management'} />
-      <Kpi l="Waiting approval" v={num(p.pending_approval)} s={num(p.corrections_requested) + ' corrections asked'} />
+      <Kpi l="All time" v={usd(p.all.gross_cents)} s={num(p.all.count) + ' sales'} />
       <Kpi l="Open opportunities" v={num(p.open_opportunities)} s={'est. ' + usd(p.open_opportunity_value_cents) + ' (not sales)'} />
     </div></div>)
 }
@@ -1428,22 +1411,6 @@ function Opportunities() {
   </div>)
 }
 
-// Supervisor: their team's sales waiting for approval.
-function ApprovalQueue() {
-  const { refresh } = useBk()
-  const [d, , setD] = useData(R + '/sales?status=closed')
-  const [open, setOpen] = useState(null)
-  if (!d) return null
-  const rows = d.sales.filter(s => (s.approval_status || 'pending') !== 'approved' && s.approval_status !== 'rejected')
-  const sel = d.sales.find(s => s.id === open)
-  return (<section className="bk-card" style={{ marginTop: 14 }}><h2>Sales waiting for approval<small>{num(rows.length)}</small></h2>
-    {rows.length === 0 ? <Empty>Nothing waiting.</Empty> : <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>Date</th><th>Advisor</th><th>Net</th><th>Status</th></tr></thead>
-      <tbody>{rows.map(s => <tr key={s.id} className="click" onClick={() => setOpen(s.id)}><td>{fmtDate(s.sale_date)}</td><td>{s.closing_advisor}</td>
-        <td className="money">{usd(s.net_cents)}</td><td><Pill>{label(s.approval_status || 'pending')}</Pill></td></tr>)}</tbody></table></div>}
-    {sel && <Panel title={usd(sel.net_cents, { cents: true })} sub={sel.closing_advisor} onClose={() => setOpen(null)}>
-      <Approval s={sel} onSaved={() => { setOpen(null); api.get(R + '/sales?status=closed').then(setD).catch(() => {}); refresh() }} /></Panel>}
-  </section>)
-}
 
 
 // Hand off an appointment (Dec 5 add-on): to an available colleague, either
@@ -1455,11 +1422,10 @@ function Handoff({ id, onDone, onCancel }) {
   const [busy, setBusy] = useState(false)
   if (!d) return <Skeleton rows={4} />
   const a = d.appointment || {}
-  const pick = (d.candidates || []).find(c => c.advisor === v.to)
   const go = async () => {
     setBusy(true)
     const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(id) + '/reassign',
-      { data: { ...v, expected_owner: d.host || '', override_unconfigured: !!(pick && !pick.configured) } }), say)
+      { data: { ...v, expected_owner: d.host || '' } }), say)
     setBusy(false)
     if (r && r.ok) { say('Handed off to ' + r.host + (v.scope === 'case' ? ' with the whole family.' : ' for this visit.')); onDone() }
   }
@@ -1467,10 +1433,9 @@ function Handoff({ id, onDone, onCancel }) {
     <div className="bk-card"><h2>Hand off this appointment</h2>
       <dl className="bk-kv"><dt>Now with</dt><dd>{d.host || 'Nobody'}</dd><dt>Family's advisor</dt><dd>{d.case_owner || '—'}</dd>
         <dt>When</dt><dd>{fmtDate(a.date)} · {fmtTime(a.time)} CT · {(VISIT[a.visit] || VISIT.unknown)[0]}</dd></dl>
-      {!d.can_hand_off ? <p className="faint">Only the advisor on this appointment or management can hand it off.</p> : <>
+      {!d.can_hand_off ? <p className="faint">Only the advisor on this appointment, a supervisor or management can hand it off.</p> : <>
         <div className="bk-field gold"><label>Hand it to</label><select value={v.to} onChange={e => setV({ ...v, to: e.target.value })}><option value="" />
-          {(d.candidates || []).map(c => <option key={c.advisor} value={c.advisor} disabled={!c.eligible}>{c.advisor} · {c.eligible ? (c.configured ? 'available' : 'availability not set') : c.why}</option>)}</select></div>
-        {pick && !pick.configured && <p className="faint">{pick.advisor} hasn't set their availability, so BookIT can't confirm they're free. Only management can hand it to them.</p>}
+          {(d.candidates || []).map(c => <option key={c.advisor} value={c.advisor} disabled={!c.eligible}>{c.advisor} · {c.why}</option>)}</select></div>
         <div className="bk-field gold"><label>What moves?</label>
           <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'appointment'} onChange={() => setV({ ...v, scope: 'appointment' })} /> This appointment only. The family stays with {d.case_owner || 'their advisor'}.</span></label>
           <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'case'} onChange={() => setV({ ...v, scope: 'case' })} /> The whole family: this visit, their open follow-ups, upcoming visits, Six Block names and opportunities.</span></label></div>
@@ -1541,6 +1506,37 @@ export function Availability() {
         <p className="faint">Nothing was moved. Open each one and hand it off or reschedule it.</p>
         {d.affected.map(x => <div key={x.id} className="bk-line flat"><span><b>{x.family}</b> · {fmtDate(x.date)} · {fmtTime(x.time)} CT · {x.why}</span></div>)}</div>}
       {overview}
+    </div>
+  )
+}
+
+
+// Team Scorecards (owner, Dec 5 4:34 PM): every supervisor sees everyone and
+// the company; their own team's card is first and highlighted.
+export function Scorecards() {
+  const { me } = useBk()
+  const [d] = useData(R + '/scorecards')
+  const [who, setWho] = useState(null)
+  if (!d) return <div className="bk-card"><Skeleton rows={8} /></div>
+  const c = d.company
+  const money = t => <><b className="money">{usd(t.sales_month_cents)}</b> this month · {num(t.sales_month)} sales<br /><span className="faint">{usd(t.sales_year_cents)} this year · open opportunities {num(t.open_opps)} (est. {usd(t.open_opp_value_cents)})</span></>
+  const work = t => <span className="faint">Today {num(t.today)} · upcoming {num(t.upcoming)} · no-shows {num(t.no_shows)} · not closed out {num(t.not_closed_out)} · follow-ups overdue {num(t.overdue_follow_ups)} of {num(t.open_follow_ups)}</span>
+  return (
+    <div>
+      <section className="bk-hero money"><div className="faint">Whole company · recorded sales (not estimates)</div>
+        <h2 className="money" style={{ fontSize: 30 }}>{usd(c.sales_month_cents)} <small className="faint">this month</small></h2>
+        <div className="chips"><span className="bk-chip"><b>{num(c.sales_month)}</b> sales this month</span><span className="bk-chip"><b>{usd(c.sales_year_cents)}</b> this year</span>
+          <span className="bk-chip"><b>{num(c.today)}</b> visits today</span><span className="bk-chip"><b>{num(c.not_closed_out)}</b> not closed out</span>
+          <span className="bk-chip"><b>{num(c.overdue_follow_ups)}</b> follow-ups overdue</span></div></section>
+      <div className="bk-grid g3" style={{ marginTop: 14 }}>{d.teams.map(t =>
+        <div key={t.code} className="bk-card" style={t.mine ? { border: '2px solid #b8962e', background: '#fffbef' } : {}}>
+          <h2>{t.mine ? 'Your team' : t.supervisor + '’s team'}<small>{t.advisors.join(', ') || 'No advisors'}</small></h2>
+          <p>{money(t.totals)}</p><p>{work(t.totals)}</p></div>)}</div>
+      <div className="bk-grid g3" style={{ marginTop: 14 }}>{d.advisors.map(a =>
+        <button key={a.advisor} className="bk-card click" style={{ textAlign: 'left', ...(a.on_my_team ? { border: '2px solid #b8962e', background: '#fffbef' } : {}) }} onClick={() => setWho(a.advisor)}>
+          <h2>{a.advisor}<small>{a.on_my_team ? 'Your team' : a.team ? a.team + '’s team' : 'No team'}</small></h2>
+          <p>{money(a)}</p><p>{work(a)}</p></button>)}</div>
+      {who && <Panel title={who} sub="Performance" onClose={() => setWho(null)}><Performance person={who} /></Panel>}
     </div>
   )
 }
@@ -1978,7 +1974,6 @@ export function TeamGlance() {
         <h3 className="muted" style={{ margin: '14px 0 6px' }}>Visits never closed out ({num(m.not_closed_out.length)})</h3><GlanceTable rows={m.not_closed_out} cols={ap} />
         <h3 className="muted" style={{ margin: '14px 0 6px' }}>Follow-ups overdue ({num(m.overdue_follow_ups.length)})</h3>
         <GlanceTable rows={m.overdue_follow_ups} cols={[['when', 'Follow up on'], ['family', 'Family'], ['advisor', 'Advisor'], ['why', 'Why']]} /></section>
-      <ApprovalQueue />
     </div>
   )
 }

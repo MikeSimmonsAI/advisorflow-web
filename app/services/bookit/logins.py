@@ -256,7 +256,10 @@ def add_supervisor(db: Session, prog, actor, code: str, name: str, email: str, p
     audit(db, org, None, "supervisor", code, "add" if before is None else "update", "profile", before, sups[code],
           reason="by %s" % (getattr(actor, "email", None) or "owner"))
     link = {"emailed": False, "setup_url": None}
-    if user.last_login_at is None:
+    # A new set-password link cancels the earlier one, so only make one when
+    # this is a new account or the owner asked for the email (Dec 5: changing
+    # teams re-issued Kirk's and Tisdale's links).
+    if user.last_login_at is None and (created or email_it):
         _row, raw = staff_activation.issue(db, user, actor, purpose=PURPOSE_SETUP)
         url = staff_activation.activation_url(base_url, raw) + "&brand=restland"
         sent = _email(user, url, base_url) if email_it else False
