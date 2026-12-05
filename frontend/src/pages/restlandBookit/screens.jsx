@@ -273,7 +273,11 @@ function weekDays(offset) {
   return Array.from({ length: 7 }).map((_, i) => { const x = new Date(d); x.setDate(d.getDate() + i); return x.toLocaleDateString('en-CA') })
 }
 const isLive = a => /^(Booked|Confirmed)/.test(a.status || '') && !a.outcome
-const APPT_VIEWS = [['upcoming', 'Upcoming'], ['today', 'Today'], ['needs', 'Needs outcome'], ['past', 'Past']]
+const APPT_VIEWS = [['all', 'All'], ['upcoming', 'Upcoming'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'],
+  ['next_week', 'Next week'], ['month', 'This month'], ['needs', 'Needs outcome'], ['past', 'Past'], ['custom', 'Custom']]
+// Monday-start week boundaries in Central time, as YYYY-MM-DD strings.
+function addDays(ymd, n) { const d = new Date(ymd + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA') }
+function weekStart(ymd) { const d = new Date(ymd + 'T12:00:00'); return addDays(ymd, -((d.getDay() + 6) % 7)) }
 const APPT_STATUS = [['', 'Any status'], ['booked', 'Booked'], ['Showed', 'Showed'], ['No-Show', 'No-show'], ['Cancel', 'Cancelled']]
 const APPT_PAGE = 15
 
@@ -291,7 +295,7 @@ const apptMatch = st => a => (!st.kind || (a.visit || 'unknown') === st.kind) &&
 export function Appointments() {
   const { me } = useBk()
   const [w] = useData(R + '/work')
-  const [st, set] = useStored('bk_appts', { view: 'upcoming', status: '', kind: '', who: '', q: '', page: 0 })
+  const [st, set] = useStored('bk_appts_v2', { view: 'all', status: '', kind: '', who: '', q: '', page: 0, from: '', to: '' })
   const [panel, setPanel] = useState(() => openParam())
   const [panelMode, setPanelMode] = useState(null)
   const [booking, setBooking] = useState(false)
@@ -302,10 +306,15 @@ export function Appointments() {
   const inView = {
     upcoming: a => a.date >= t && !String(a.outcome || a.status).startsWith('Cancel') && !(a.date === t && a.outcome),
     today: a => a.date === t, needs: a => a.date && a.date < t && isLive(a), past: a => a.date && a.date < t,
+    tomorrow: a => a.date === addDays(t, 1),
+    week: a => a.date >= weekStart(t) && a.date <= addDays(weekStart(t), 6),
+    next_week: a => a.date >= addDays(weekStart(t), 7) && a.date <= addDays(weekStart(t), 13),
+    month: a => a.date && a.date.slice(0, 7) === t.slice(0, 7),
+    custom: a => (!st.from || a.date >= st.from) && (!st.to || a.date <= st.to),
   }[st.view] || (() => true)
   const byStatus = a => !st.status || (st.status === 'booked' ? isLive(a) : String(a.outcome || a.status).startsWith(st.status))
   const rows = w.appointments.filter(a => a.date && inView(a) && byStatus(a) && apptMatch(st)(a))
-    .sort((x, y) => (st.view === 'past' || st.view === 'needs' ? -1 : 1) * (x.date + x.time).localeCompare(y.date + y.time))
+    .sort((x, y) => (['past', 'needs', 'all'].includes(st.view) ? -1 : 1) * (x.date + x.time).localeCompare(y.date + y.time))
   const pages = Math.max(1, Math.ceil(rows.length / APPT_PAGE))
   const page = Math.min(st.page, pages - 1)
   return (
@@ -314,6 +323,8 @@ export function Appointments() {
       <div className="bk-actions bk-filters">
         <select value={st.status} onChange={e => set({ status: e.target.value, page: 0 })} aria-label="Status">{APPT_STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         {apptFilters(me, st, set)}
+        {st.view === 'custom' && <><input type="date" value={st.from} onChange={e => set({ from: e.target.value, page: 0 })} aria-label="From" />
+          <input type="date" value={st.to} onChange={e => set({ to: e.target.value, page: 0 })} aria-label="To" /></>}
       </div>
       <section className="bk-card"><h2>Appointment worklist<small>{num(rows.length)} appointment{rows.length === 1 ? '' : 's'} · Central time</small></h2>
         {rows.length === 0 ? <p className="bk-line muted">No appointments match these filters.</p>
@@ -777,7 +788,7 @@ function Panel({ title, sub, onClose, children, foot }) {
 // ── Follow-Ups ──────────────────────────────────────────────────────────────
 
 const FU_VIEWS = [['priority', 'Priority'], ['unread', 'New replies'], ['due', 'Due now'], ['overdue', 'Overdue'], ['today', 'Today'],
-  ['upcoming', 'Upcoming'], ['completed', 'Completed']]
+  ['upcoming', 'Upcoming'], ['completed', 'Completed'], ['all', 'All']]
 const FU_PAGE = 10
 
 export function FollowUps() {
@@ -796,7 +807,7 @@ export function FollowUps() {
   const test = {
     priority: f => f.open, unread: f => f.open && f.new_reply, due: f => f.open && !!f.due_now && !isOverdue(f, t),
     overdue: f => isOverdue(f, t), today: f => f.open && f.follow_up_on === t,
-    upcoming: f => f.open && !!f.follow_up_on && f.follow_up_on > t, completed: f => !f.open,
+    upcoming: f => f.open && !!f.follow_up_on && f.follow_up_on > t, completed: f => !f.open, all: () => true,
   }
   const counts = Object.fromEntries(Object.entries(test).map(([k, fn]) => [k, base.filter(fn).length]))
   let rows = base.filter(test[st.view] || test.priority)
