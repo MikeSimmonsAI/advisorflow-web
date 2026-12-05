@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.deps import get_db, require_tenant_user
 from app.models.models import User
 from app.routers.program_router import _program, _sees_program
-from app.services.bookit import alerts, core, insights, network, sales, workflow
+from app.services.bookit import alerts, assessment, core, insights, network, sales, workflow
 from app.services.programs import restland_sheet as RS
 from app.services.programs import team_board as TB
 
@@ -24,6 +24,11 @@ def _view_only_guard(request: Request, db: Session = Depends(get_db), user: User
     """The owner's test login reads everything its advisor would, and changes
     nothing (FSA Coach questions excepted - they change no record)."""
     if request.method in ("GET", "HEAD", "OPTIONS") or request.url.path.rstrip("/").endswith("/coach"):
+        return
+    # A supervisor's one write: approving or rejecting their team's production
+    # (Dec 5 directive s10). The service re-checks supervisor + team + not-own.
+    if request.method == "POST" and request.url.path.rstrip("/").endswith("/approval") and \
+            core.supervisor_code(db, user):
         return
     if core.is_view_only(db, user):
         raise HTTPException(status_code=403, detail="This is the test login - it shows the advisor's side but can't change anything.")
@@ -882,3 +887,104 @@ def team_glance(response: Response, supervisor: Optional[str] = None, db: Sessio
     if s is None:
         raise HTTPException(status_code=404, detail="No such supervisor.")
     return {"supervisor": supervisor.upper(), "name": s.get("name"), **G.glance(db, prog, list(s.get("team") or []))}
+
+
+# ── Family Needs Assessment, opportunities, production (Dec 5) ─────────────
+
+@router.get("/assessment-options")
+def assessment_options(response: Response, user: User = Depends(require_tenant_user)):
+    return assessment.options()
+
+
+@router.get("/appointments/{row_id}/assessment")
+def get_assessment(row_id: str, response: Response, db: Session = Depends(get_db),
+                   user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    try:
+        b, _owner = workflow.appointment(db, prog, w, row_id)
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    a = assessment.get(db, prog.organization_id, row_id)
+    return {"assessment": assessment.to_dict(a), "options": assessment.options(),
+            "opportunities": [assessment.opp_dict(o) for o in assessment.opportunities(
+                db, prog.organization_id, w, lead_id=b.lead_id)]}
+
+
+@router.put("/appointments/{row_id}/assessment")
+def save_assessment(row_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Body.data: spaces_owned, spaces_occupied, spaces_needed, products{key: {status, quantity, value,
+    details, notes, follow_up}}, pta_status, pta_completed_on, next_action, follow_up_on, notes,
+    version, complete."""
+    prog, w = _ctx(db, user)
+
+    def go():
+        b, owner = workflow.appointment(db, prog, w, row_id)
+        return assessment.save(db, prog, w, row_id, b.lead_id, owner, body.data)
+    return _run(db, go)
+
+
+@router.get("/opportunities")
+def list_opportunities(response: Response, lead_id: Optional[str] = None, open_only: bool = False,
+                       db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    return {"opportunities": [assessment.opp_dict(o) for o in assessment.opportunities(
+        db, prog.organization_id, w, lead_id=lead_id, open_only=open_only)]}
+
+
+@router.post("/opportunities")
+def create_opportunity(body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    prog, w = _ctx(db, user)
+
+    def go():
+        appt = None
+        if body.data.get("appointment_id"):
+            b, owner = workflow.appointment(db, prog, w, body.data["appointment_id"])
+            appt = (b.lead_id, b.id, owner)
+        elif body.data.get("lead_id"):
+            core.require_family(db, prog, w, body.data["lead_id"])
+        else:
+            raise core.BookitError("Pick the family or the appointment.")
+        return assessment.save_opportunity(db, prog.organization_id, w, body.data, appt=appt)
+    return _run(db, go)
+
+
+@router.patch("/opportunities/{opp_id}")
+def update_opportunity(opp_id: str, body: Body, db: Session = Depends(get_db),
+                       user: User = Depends(require_tenant_user)):
+    prog, w = _ctx(db, user)
+    return _run(db, assessment.save_opportunity, db, prog.organization_id, w, body.data, opp_id)
+
+
+@router.post("/sales/{sale_id}/approval")
+def sale_approval(sale_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Body.data: action (approve | reject | request_correction), reason."""
+    prog, w = _ctx(db, user)
+    return _run(db, assessment.decide, db, prog.organization_id, w, sale_id, body.data)
+
+
+@router.get("/production")
+def production(response: Response, person: Optional[str] = None, db: Session = Depends(get_db),
+               user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    if person and not w.sees(person):
+        raise HTTPException(status_code=404, detail="Not found.")
+    return assessment.production(db, prog, w, person=person)
+
+
+@router.get("/goals")
+def get_goals(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    g = assessment.goals(prog)
+    if not (w.manager or w.supervisor):
+        g = {"advisors": {k: v for k, v in g["advisors"].items() if k == w.name}, "team_cents": None}
+    return g
+
+
+@router.put("/goals")
+def put_goals(body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    prog, w = _ctx(db, user)
+    return _run(db, assessment.set_goals, db, prog, w, body.data)

@@ -1842,6 +1842,11 @@ COLUMNS_TO_ADD = [
     ("evosys_campaigns", "tone", "VARCHAR(20)"),
     ("evosys_campaigns", "archived_at", "TIMESTAMP"),
     ("evosys_outreach_states", "held_reason", "VARCHAR(60)"),
+    # Dec 5 - BookIT production approval
+    ("bookit_sales", "approval_status", "VARCHAR"),
+    ("bookit_sales", "approved_by", "VARCHAR"),
+    ("bookit_sales", "approved_at", "TIMESTAMP"),
+    ("bookit_sales", "approval_note", "TEXT"),
 ]
 
 # New whole tables to create — uses CREATE TABLE IF NOT EXISTS so safe on every boot.

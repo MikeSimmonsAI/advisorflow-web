@@ -115,6 +115,10 @@ def to_dict(s: BookitSale, lines: Optional[List[BookitSaleLine]] = None) -> Dict
                                     "contract_ref", "gross_cents", "discount_cents", "adjustment_cents",
                                     "net_cents", "currency", "status", "amount_missing", "notes")}
     d["sale_date"] = s.sale_date.isoformat() if s.sale_date else None
+    d["approval_status"] = getattr(s, "approval_status", None) or ("pending" if s.status == "closed" else None)
+    d["approved_by"] = getattr(s, "approved_by", None)
+    d["approved_at"] = s.approved_at.isoformat() + "Z" if getattr(s, "approved_at", None) else None
+    d["approval_note"] = getattr(s, "approval_note", None)
     d["recorded_at"] = s.created_at.isoformat() + "Z" if s.created_at else None
     if lines is not None:
         d["lines"] = [{k: getattr(x, k) for k in ("id", "position", "category", "description", "quantity",

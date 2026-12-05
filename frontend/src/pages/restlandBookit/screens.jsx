@@ -573,7 +573,7 @@ function CloseTicket({ d, onDone, onSale }) {
     evo6_status: dis.evo6_status || '', evo6_reason: dis.evo6_reason || '', follow_up_on: dis.follow_up_on || '', final_notes: dis.final_notes || '' })
   const [step, setStep] = useState(0)
   const attended = v.outcome === 'Showed'
-  const steps = attended ? ['Outcome', 'Sale', 'Paperwork', 'File Review 6 Block', 'Notes'] : ['Outcome', 'Notes']
+  const steps = attended ? ['Outcome', 'Needs', 'Sale', 'Paperwork', 'File Review 6 Block', 'Notes'] : ['Outcome', 'Notes']
   const set = (k, x) => setV(o => ({ ...o, [k]: x }))
   const save = async (close, then) => {
     const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(d.appointment.id) + '/ticket',
@@ -592,6 +592,7 @@ function CloseTicket({ d, onDone, onSale }) {
       <div className="bk-steps">{steps.map((s, i) => <button key={s} className={(i === step ? 'on' : '') + (i < step ? ' done' : '')} onClick={() => setStep(i)}>{i + 1}. {s}</button>)}</div>
       <div className="bk-card">
         {cur === 'Outcome' && <div className="bk-field gold"><label>How did the appointment go?</label>{sel('outcome', me.choices.outcomes)}</div>}
+        {cur === 'Needs' && <NeedsAssessment apptId={d.appointment.id} locked={locked} />}
         {cur === 'Sale' && <>
           <div className="bk-field gold"><label>Sales result</label>{sel('sales_disposition', me.choices.sales_dispositions)}</div>
           {v.sales_disposition === 'closed_sale' && <p className="muted">Record the products and amounts — the ticket can close once the sale is recorded. <button className="bk-btn ghost" onClick={() => save(false, 'sale')}>Open the sale editor</button></p>}
@@ -614,6 +615,96 @@ function CloseTicket({ d, onDone, onSale }) {
         {v.pta_status === 'completed' && <button className="bk-btn" onClick={() => save(false, 'evo6')}><Icon name="network" />Save &amp; open File Review 6 Block</button>}
         <button className="bk-btn pri" onClick={() => save(true)}>Save &amp; close</button>
       </div>}
+    </div>
+  )
+}
+
+
+// Family Needs Assessment (Dec 5 directive s1). Structured record on the
+// server; spaces available is worked out there, not here. Saved as a draft
+// until "Complete assessment"; completing creates one opportunity per need.
+function NeedsAssessment({ apptId, locked }) {
+  const { say } = useBk()
+  const [d, , setD] = useData(R + '/appointments/' + encodeURIComponent(apptId) + '/assessment', [apptId])
+  const [v, setV] = useState(null)
+  const [dirty, setDirty] = useState(false)
+  const [state, setState] = useState('')
+  useEffect(() => {
+    if (!d || v) return
+    const a = d.assessment || {}
+    const p = {}
+    d.options.products.forEach(x => { const r = (a.products || {})[x.key] || {}
+      p[x.key] = { status: r.status || '', quantity: r.quantity ?? '', value: r.value_cents != null ? (r.value_cents / 100).toFixed(2) : '', details: r.details || '', notes: r.notes || '', follow_up: !!r.follow_up } })
+    setV({ spaces_owned: a.spaces_owned ?? '', spaces_occupied: a.spaces_occupied ?? '', spaces_needed: a.spaces_needed ?? '',
+      pta_status: a.pta_status || '', pta_completed_on: a.pta_completed_on || '', next_action: a.next_action || '',
+      follow_up_on: a.follow_up_on || '', notes: a.notes || '', products: p })
+  }, [d])                                                       // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!dirty) return undefined
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  if (!d || !v) return <Skeleton rows={6} />
+  const a = d.assessment
+  const set = (k, x) => { setV(o => ({ ...o, [k]: x })); setDirty(true) }
+  const setP = (k, f, x) => { setV(o => ({ ...o, products: { ...o.products, [k]: { ...o.products[k], [f]: x } } })); setDirty(true) }
+  const owned = v.spaces_owned === '' ? null : Number(v.spaces_owned)
+  const avail = owned === null ? '—' : Math.max(owned - Number(v.spaces_occupied || 0), 0)
+  const save = async complete => {
+    if (state === 'saving') return
+    setState('saving')
+    const body = { ...v, version: a ? a.version : undefined, complete }
+    ;['spaces_owned', 'spaces_occupied', 'spaces_needed'].forEach(k => { if (body[k] === '') body[k] = null })
+    if (!body.pta_completed_on) body.pta_completed_on = null
+    if (!body.follow_up_on) body.follow_up_on = null
+    const r = await send(() => api.put(R + '/appointments/' + encodeURIComponent(apptId) + '/assessment', { data: body }), say,
+      complete ? 'Assessment completed.' : 'Assessment draft saved.')
+    if (!r) { setState('failed'); return }
+    setState('saved'); setDirty(false)
+    setD({ ...d, assessment: r.assessment, opportunities: [...(r.opportunities_created || []), ...(d.opportunities || [])] })
+    if (r.opportunities_created?.length) say(r.opportunities_created.length + ' opportunit' + (r.opportunities_created.length === 1 ? 'y' : 'ies') + ' created.')
+  }
+  const dis = locked
+  const status = a ? (a.status === 'completed' ? 'Completed' : 'Draft') : 'Not started'
+  return (
+    <div>
+      <div className="bk-chip" style={{ marginBottom: 10 }}>Assessment: <b>{status}</b>
+        {a?.updated_at ? ' · saved ' + fmtStamp(a.updated_at) : ''}{dirty ? ' · unsaved changes' : state === 'saving' ? ' · saving…' : state === 'failed' ? ' · not saved' : ''}</div>
+      <h3 className="muted" style={{ margin: '4px 0 8px' }}>Cemetery property</h3>
+      <div className="bk-grid g2">
+        <div className="bk-field gold"><label>Spaces owned</label><input type="number" min="0" step="1" disabled={dis} value={v.spaces_owned} onChange={e => set('spaces_owned', e.target.value)} /></div>
+        <div className="bk-field gold"><label>Spaces occupied</label><input type="number" min="0" step="1" disabled={dis} value={v.spaces_occupied} onChange={e => set('spaces_occupied', e.target.value)} /></div>
+        <div className="bk-field"><label>Spaces available (calculated)</label><input value={avail} disabled readOnly /></div>
+        <div className="bk-field gold"><label>Additional spaces needed</label><input type="number" min="0" step="1" disabled={dis} value={v.spaces_needed} onChange={e => set('spaces_needed', e.target.value)} /></div>
+      </div>
+      <h3 className="muted" style={{ margin: '10px 0 8px' }}>Products</h3>
+      <div className="bk-grid g2">{d.options.products.map(p => { const r = v.products[p.key]; const open = ['needed', 'partial'].includes(r.status)
+        return (<div key={p.key} className="bk-card" style={{ padding: 10 }}>
+          <div className="bk-field gold"><label>{p.label}</label><select disabled={dis} value={r.status} onChange={e => setP(p.key, 'status', e.target.value)}>
+            <option value="" />{d.options.statuses.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}</select></div>
+          {open && <div className="bk-grid g2">
+            <div className="bk-field"><label>Quantity needed</label><input type="number" min="0" step="1" disabled={dis} value={r.quantity} onChange={e => setP(p.key, 'quantity', e.target.value)} /></div>
+            <div className="bk-field"><label>Estimated value ($)</label><input inputMode="decimal" disabled={dis} value={r.value} onChange={e => setP(p.key, 'value', e.target.value)} /></div></div>}
+          {(open || r.status === 'already_has') && <div className="bk-field"><label>Details</label><input disabled={dis} value={r.details} onChange={e => setP(p.key, 'details', e.target.value)} /></div>}
+          {r.status && r.status !== 'not_applicable' && <div className="bk-field"><label>Notes</label><input disabled={dis} value={r.notes} onChange={e => setP(p.key, 'notes', e.target.value)} /></div>}
+          {open && <label className="faint"><input type="checkbox" disabled={dis} checked={r.follow_up} onChange={e => setP(p.key, 'follow_up', e.target.checked)} /> Needs a follow-up</label>}
+        </div>) })}</div>
+      <h3 className="muted" style={{ margin: '10px 0 8px' }}>Permission to Access and next steps</h3>
+      <div className="bk-grid g2">
+        <div className="bk-field gold"><label>Permission to Access</label><select disabled={dis} value={v.pta_status} onChange={e => set('pta_status', e.target.value)}>
+          <option value="" />{d.options.pta.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}</select></div>
+        {v.pta_status === 'completed' && <div className="bk-field gold"><label>Completed on</label><input type="date" disabled={dis} value={v.pta_completed_on} onChange={e => set('pta_completed_on', e.target.value)} /></div>}
+        <div className="bk-field gold"><label>Next action</label><input disabled={dis} value={v.next_action} onChange={e => set('next_action', e.target.value)} placeholder="e.g. Send memorial options" /></div>
+        <div className="bk-field gold"><label>Follow-up date</label><input type="date" disabled={dis} value={v.follow_up_on} onChange={e => set('follow_up_on', e.target.value)} /></div>
+      </div>
+      <div className="bk-field"><label>Advisor notes</label><textarea disabled={dis} value={v.notes} onChange={e => set('notes', e.target.value)} /></div>
+      {d.opportunities?.length > 0 && <div className="bk-card" style={{ marginTop: 8 }}><h2>Opportunities for this family<small>{d.opportunities.length}</small></h2>
+        {d.opportunities.map(o => <div key={o.id} className="faint">{o.label}{o.quantity ? ' × ' + o.quantity : ''}{o.est_value_cents != null ? ' · est. ' + usd(o.est_value_cents) : ''} · {label(o.status)}</div>)}
+        <p className="faint">Estimated values are opportunities, not sales.</p></div>}
+      {!dis && <div className="bk-actions" style={{ marginTop: 10 }}>
+        <button className="bk-btn" disabled={state === 'saving'} onClick={() => save(false)}>Save assessment draft</button>
+        <button className="bk-btn pri" disabled={state === 'saving'} onClick={() => save(true)}>Complete assessment</button></div>}
     </div>
   )
 }
@@ -1161,9 +1252,11 @@ export function Sales() {
         <div className="bk-card"><h2>By product category</h2><Bars data={perf.closed_value_by_category_cents} labels={{}} /></div>
       </div>
       <div className="bk-card"><h2>Sales<small>{d.sales.length}</small></h2>
-        {d.sales.length === 0 ? <Empty>No sales recorded yet.</Empty> : <div className="bk-scroll"><table className="bk-table"><thead><tr><th>Date</th><th>Net</th><th>Status</th><th>Source</th><th>Closing advisor</th><th>Contract</th></tr></thead>
+        {d.sales.length === 0 ? <Empty>No sales recorded yet.</Empty> : <div className="bk-scroll"><table className="bk-table"><thead><tr><th>Date</th><th>Net</th><th>Status</th><th>Source</th><th>Closing advisor</th><th>Contract</th><th>Approval</th></tr></thead>
           <tbody>{d.sales.map(s => <tr key={s.id} className="click" onClick={() => setOpen(s.id)}><td>{fmtDate(s.sale_date)}</td><td className="money">{usd(s.net_cents)}</td>
-            <td>{label(s.status)}{s.amount_missing ? ' · amount missing' : ''}</td><td>{label(s.acquisition_source)}</td><td>{s.closing_advisor}</td><td>{s.contract_ref}</td></tr>)}</tbody></table></div>}</div>
+            <td>{label(s.status)}{s.amount_missing ? ' · amount missing' : ''}</td><td>{label(s.acquisition_source)}</td><td>{s.closing_advisor}</td><td>{s.contract_ref}</td><td>{s.approval_status ? <Pill>{label(s.approval_status)}</Pill> : '—'}</td></tr>)}</tbody></table></div>}</div>
+      <MyProduction />
+      <Opportunities />
       {rec && <Panel title="Record a sale" onClose={() => setRec(false)}><PickAppointment onPick={id => setRec(id)} />{typeof rec === 'string' && <SaleEditor appointmentId={rec} onDone={() => { setRec(false); refresh() }} onCancel={() => setRec(false)} />}</Panel>}
       {sel && <SalePanel s={sel} onClose={() => setOpen(null)} onSaved={refresh} manager={me.me.manager} />}
     </div>
@@ -1178,6 +1271,23 @@ function PickAppointment({ onPick }) {
     <option value="">Pick an attended appointment</option>{done.map(a => <option key={a.id} value={a.id}>{a.family} · {fmtDate(a.date)}</option>)}</select></div>)
 }
 
+function Approval({ s, onSaved }) {
+  const { say, me } = useBk()
+  const [why, setWhy] = useState('')
+  const mine = me.me.name && (s.closing_advisor || s.assigned_advisor) === me.me.name
+  const can = (me.me.manager || me.me.supervisor) && !mine && s.status === 'closed'
+  const go = async action => { if (await send(() => api.post(R + '/sales/' + s.id + '/approval', { data: { action, reason: why } }), say,
+    action === 'approve' ? 'Sale approved.' : action === 'reject' ? 'Sale rejected.' : 'Correction requested.')) onSaved() }
+  return (<div className="bk-card" style={{ marginBottom: 12 }}><h2>Production approval<small>{label(s.approval_status || 'pending')}</small></h2>
+    {s.approved_by && <p className="faint">{label(s.approval_status)} by {s.approved_by} · {fmtStamp(s.approved_at)}{s.approval_note ? ' · ' + s.approval_note : ''}</p>}
+    {can ? <><div className="bk-field"><label>Reason (needed to reject or ask for a correction)</label><input value={why} onChange={e => setWhy(e.target.value)} /></div>
+      <div className="bk-actions"><button className="bk-btn pri" onClick={() => go('approve')}>Approve</button>
+        <button className="bk-btn" onClick={() => go('request_correction')}>Request correction</button>
+        <button className="bk-btn" onClick={() => go('reject')}>Reject</button></div></>
+      : <p className="faint">{mine ? 'Your own sales are approved by your supervisor or management.' : 'Approved by a supervisor or management.'}</p>}
+  </div>)
+}
+
 function SalePanel({ s, onClose, onSaved, manager }) {
   const { say } = useBk()
   const [reason, setReason] = useState('')
@@ -1190,6 +1300,7 @@ function SalePanel({ s, onClose, onSaved, manager }) {
         <dt>Discounts</dt><dd className="money">{usd(s.discount_cents, { cents: true })}</dd><dt>Net</dt><dd className="money"><b>{usd(s.net_cents, { cents: true })}</b></dd>
         <dt>Contract</dt><dd>{s.contract_ref || '—'}</dd><dt>Closing advisor</dt><dd>{s.closing_advisor}</dd><dt>Referring advisor</dt><dd>{s.referring_advisor || '—'}</dd>
         <dt>Booking</dt><dd>{label(s.booking_source)}</dd><dt>Campaign</dt><dd>{s.campaign_key || '—'}</dd></dl></div>
+      <Approval s={s} onSaved={() => { onSaved(); onClose() }} />
       {manager ? <div className="bk-card"><h2>Correction (management)</h2>
         <div className="bk-field"><label>Status</label><select value={st} onChange={e => setSt(e.target.value)}>{['closed', 'pending', 'void'].map(x => <option key={x}>{x}</option>)}</select></div>
         <div className="bk-field"><label>Reason (required)</label><input value={reason} onChange={e => setReason(e.target.value)} /></div>
@@ -1197,6 +1308,56 @@ function SalePanel({ s, onClose, onSaved, manager }) {
         : <p className="faint">Closed sales are corrected by management.</p>}
     </Panel>
   )
+}
+
+
+// My Production + goal (Dec 5 s9): recorded contracts only; approved shown
+// separately; open opportunity value never added to production.
+function MyProduction({ person }) {
+  const [p] = useData(R + '/production' + (person ? '?person=' + encodeURIComponent(person) : ''), [person])
+  if (!p) return <div className="bk-card"><Skeleton rows={3} /></div>
+  return (<div className="bk-card"><h2>Production<small>recorded contracts</small></h2>
+    <div className="bk-metrics compact">
+      <Kpi l="Today" v={usd(p.today.gross_cents)} s={num(p.today.count) + ' sales'} />
+      <Kpi l="This week" v={usd(p.week.gross_cents)} s={num(p.week.count) + ' sales'} />
+      <Kpi l="This month" v={usd(p.month.gross_cents)} s={'approved ' + usd(p.month.approved_cents)} />
+      <Kpi l="Monthly goal" v={p.monthly_goal_cents ? usd(p.monthly_goal_cents) : 'Not set'} s={p.goal_pct != null ? p.goal_pct + '% reached' : 'Set by management'} />
+      <Kpi l="Waiting approval" v={num(p.pending_approval)} s={num(p.corrections_requested) + ' corrections asked'} />
+      <Kpi l="Open opportunities" v={num(p.open_opportunities)} s={'est. ' + usd(p.open_opportunity_value_cents) + ' (not sales)'} />
+    </div></div>)
+}
+
+function Opportunities() {
+  const { say, refresh } = useBk()
+  const [d, , setD] = useData(R + '/opportunities?open_only=true')
+  if (!d) return null
+  const upd = async (o, k, x) => { const r = await send(() => api.patch(R + '/opportunities/' + o.id, { data: { [k]: x } }), say, 'Saved.')
+    if (r) setD({ opportunities: d.opportunities.map(y => y.id === o.id ? r.opportunity : y).filter(y => !['sold', 'declined', 'closed'].includes(y.status)) }) }
+  return (<div className="bk-card"><h2>Open opportunities<small>{d.opportunities.length}</small></h2>
+    {d.opportunities.length === 0 ? <Empty>None open. Completing a needs assessment adds them.</Empty> :
+      <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>Need</th><th>Qty</th><th>Est. value</th><th>Advisor</th><th>Follow up</th><th>Status</th></tr></thead>
+        <tbody>{d.opportunities.map(o => <tr key={o.id}><td data-l="Need"><b>{o.label}</b></td><td data-l="Qty">{o.quantity ?? '—'}</td>
+          <td data-l="Est. value">{o.est_value_cents != null ? usd(o.est_value_cents) : '—'}</td><td data-l="Advisor">{o.advisor}</td>
+          <td data-l="Follow up">{o.follow_up_on ? fmtDate(o.follow_up_on) : '—'}</td>
+          <td data-l="Status"><select value={o.status} onChange={e => upd(o, 'status', e.target.value)}>{['identified', 'follow_up_required', 'appointment_scheduled', 'proposal_discussed', 'pending_decision', 'sold', 'declined', 'closed'].map(x => <option key={x} value={x}>{label(x)}</option>)}</select></td></tr>)}</tbody></table></div>}
+  </div>)
+}
+
+// Supervisor: their team's sales waiting for approval.
+function ApprovalQueue() {
+  const { refresh } = useBk()
+  const [d, , setD] = useData(R + '/sales?status=closed')
+  const [open, setOpen] = useState(null)
+  if (!d) return null
+  const rows = d.sales.filter(s => (s.approval_status || 'pending') !== 'approved' && s.approval_status !== 'rejected')
+  const sel = d.sales.find(s => s.id === open)
+  return (<section className="bk-card" style={{ marginTop: 14 }}><h2>Sales waiting for approval<small>{num(rows.length)}</small></h2>
+    {rows.length === 0 ? <Empty>Nothing waiting.</Empty> : <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>Date</th><th>Advisor</th><th>Net</th><th>Status</th></tr></thead>
+      <tbody>{rows.map(s => <tr key={s.id} className="click" onClick={() => setOpen(s.id)}><td>{fmtDate(s.sale_date)}</td><td>{s.closing_advisor}</td>
+        <td className="money">{usd(s.net_cents)}</td><td><Pill>{label(s.approval_status || 'pending')}</Pill></td></tr>)}</tbody></table></div>}
+    {sel && <Panel title={usd(sel.net_cents, { cents: true })} sub={sel.closing_advisor} onClose={() => setOpen(null)}>
+      <Approval s={sel} onSaved={() => { setOpen(null); api.get(R + '/sales?status=closed').then(setD).catch(() => {}); refresh() }} /></Panel>}
+  </section>)
 }
 
 // ── Performance ─────────────────────────────────────────────────────────────
@@ -1593,6 +1754,7 @@ export function TeamGlance() {
         <h3 className="muted" style={{ margin: '14px 0 6px' }}>Visits never closed out ({num(m.not_closed_out.length)})</h3><GlanceTable rows={m.not_closed_out} cols={ap} />
         <h3 className="muted" style={{ margin: '14px 0 6px' }}>Follow-ups overdue ({num(m.overdue_follow_ups.length)})</h3>
         <GlanceTable rows={m.overdue_follow_ups} cols={[['when', 'Follow up on'], ['family', 'Family'], ['advisor', 'Advisor'], ['why', 'Why']]} /></section>
+      <ApprovalQueue />
     </div>
   )
 }
