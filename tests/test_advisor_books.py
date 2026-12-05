@@ -243,6 +243,20 @@ def test_test_workbook_end_to_end_on_the_database(db_session, sample_org, sample
     assert db.query(BookingLink).filter_by(id=made["appointment_id"]).one().status == "no_show"   # the real record
     res = {w["range"]: w["values"][0] for w in client.writes["BOOK-T"] if w["range"].startswith("'Requests'")}
     assert res["'Requests'!H2:J2"][0] == "Accepted"
+    from app.models.work_models import LeadNote
+    assert db.query(LeadNote).filter_by(lead_id=made["lead_id"]).count() == 1   # one note per change, not two
+    assert "assigned to" not in db.query(LeadNote).filter_by(lead_id=made["lead_id"]).one().body
+    # TEST C: a change made in BookIT (the web app) reaches the test family's record and workbook
+    from app.models.program_models import HandoffPendingEdit
+    db.add(HandoffPendingEdit(organization_id=sample_org.id, row_id=made["appointment_id"], tab=RS.APPOINTMENTS,
+                              key="notes", value="TEST C from BookIT", by_name="Mike"))
+    db.commit()
+    client.sheets["BOOK-T"] = [list(AB.REQ_HEAD)]
+    AB.requests_in(db, prog, client, {RS.APPOINTMENTS: {}, RS.FOLLOW_UPS: {}}, {}, NOW)
+    db.commit()
+    assert json.loads(db.query(HandoffSheetRow).filter_by(row_id=made["appointment_id"]).one().staff_json)[
+        "notes"] == "TEST C from BookIT"
+    assert db.query(HandoffPendingEdit).filter_by(row_id=made["appointment_id"]).one().result == "applied"
     # TEST J: Kitty's workbook can't touch the test family
     client.sheets["BOOK-K"] = [list(AB.REQ_HEAD), _req("K1-aaaaaaaa", "appointment", made["appointment_id"],
                                                         {"outcome": "Showed", "sold": "No"})]
