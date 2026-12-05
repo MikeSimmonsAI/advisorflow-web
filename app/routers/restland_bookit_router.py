@@ -87,6 +87,10 @@ def me(response: Response, db: Session = Depends(get_db), user: User = Depends(r
                         "pta": ["not_reviewed", "pending", "completed", "needs_update"],
                         "ppg": ["not_provided", "provided", "reviewed"],
                         "evo6": ["not_started", "partial", "complete", "declined"],
+                        "noshow_reasons": list(workflow.NOSHOW_REASONS),
+                        "contact_attempts": list(workflow.CONTACT_ATTEMPTS),
+                        "cancel_reasons": list(workflow.CANCEL_REASONS),
+                        "reschedule_reasons": list(workflow.RESCHEDULE_REASONS),
                         "add_status": ["intake", "review", "contact", "assist", "waiting_family", "resolved"],
                         "service_status": ["new", "assigned", "in_progress", "waiting_info", "resolved", "closed"]}}
 
@@ -160,7 +164,20 @@ def appointment_detail(row_id: str, response: Response, db: Session = Depends(ge
             "disposition": workflow.disposition_dict(d), "paperwork": workflow.paperwork_dict(p),
             "sales": [sales.to_dict(s, db.query(BookitSaleLine).filter_by(sale_id=s.id).all()) for s in ss],
             "attribution": workflow.attribution(db, prog, b.lead_id, row_id),
+            "evo6": _appt_referrals(db, org, b.lead_id, row_id),
             "conversation": _conversation(db, b.lead_id)}
+
+
+def _appt_referrals(db, org: str, lead_id: str, row_id: str) -> Dict[str, Any]:
+    """Six Block names actually recorded for this family - counted from the
+    referral records, never typed in."""
+    from app.models.bookit_models import BookitReferralBatch as RB, BookitReferralContact as RC
+    batches = db.query(RB).filter(RB.organization_id == org, RB.origin_lead_id == lead_id, RB.kind == "evo6").all()
+    ids = [x.id for x in batches]
+    n = db.query(RC).filter(RC.batch_id.in_(ids)).count() if ids else 0
+    here = next((x for x in batches if x.source_appointment_id == row_id), batches[0] if batches else None)
+    return {"batch_id": here.id if here else None, "collected": n,
+            "status": here.collection_status if here else None}
 
 
 def _conversation(db, lead_id: str, limit: int = 40) -> List[Dict[str, Any]]:

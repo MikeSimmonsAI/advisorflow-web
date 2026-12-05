@@ -417,7 +417,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
             {d.sales?.length > 0 && <><dt>Sales</dt><dd>{d.sales.map(s => <div key={s.id}>{usd(s.net_cents)} · {label(s.status)}{s.contract_ref ? ' · ' + s.contract_ref : ''}</div>)}</dd></>}
           </dl>
         </div>
-        <GoldFields kind="appointments" row={a} manager={me.me.manager} onSaved={reload} />
+        <UpdateBlock d={d} onSaved={reload} setMode={setMode} />
         <div className="bk-card"><h2>Conversation<small>last {d.conversation.length}</small></h2>
           {d.conversation.length === 0 ? <Empty>No messages yet.</Empty> : d.conversation.slice(0, 20).map((m, i) => (
             <div key={i} className={'bk-msg ' + m.dir}>{m.body}<small>{m.channel} · {fmtStamp(m.at)}</small></div>))}
@@ -549,28 +549,99 @@ function CancelAppointment({ id, a, onDone, onCancel }) {
   )
 }
 
-function GoldFields({ kind, row, manager, onSaved }) {
-  const { say, refresh, me } = useBk()
-  const fields = kind === 'appointments'
-    ? [['outcome', 'Outcome', me.choices.outcomes], ['sold', 'Sold?', me.choices.sold], ['sold_what', 'What was sold'], ['link', 'Call link / details'], ['notes', 'Team notes', null, true]]
-    : []
-  const [v, setV] = useState(() => Object.fromEntries(fields.map(([k]) => [k, row[k] || ''])))
+
+
+// "Your update" (Dec 5 directive s2): the fields follow the outcome.
+// Showed -> needs assessment, Six Block, sale, next steps. No-Show -> reason,
+// contact attempt, next follow-up. Rescheduled / Cancelled -> reason and the
+// real move or cancel on the calendar. Sheet columns (Outcome, Sold?, What was
+// sold, link, notes) still go to the sheet the same way as before.
+function UpdateBlock({ d, onSaved, setMode }) {
+  const { say, refresh, me, go } = useBk()
+  const a = d.appointment || {}
+  const dis = d.disposition || {}
+  const [v, setV] = useState(() => ({
+    outcome: a.outcome || dis.outcome || '', sold: a.sold || '', sold_what: a.sold_what || '', link: a.link || '', notes: a.notes || '',
+    noshow_reason: dis.noshow_reason || '', contact_attempt: dis.contact_attempt || '', follow_up_on: dis.follow_up_on || '',
+    cancel_reason: dis.cancel_reason || '', further_follow_up: dis.further_follow_up ?? null, change_reason: dis.change_reason || '',
+    next_action: dis.next_action || '', evo6_status: dis.evo6_status || '', evo6_reason: dis.evo6_reason || '' }))
+  const [busy, setBusy] = useState(false)
+  const set = (k, x) => setV(o => ({ ...o, [k]: x }))
+  const o = v.outcome
+  const live = /^(Booked|Confirmed)/.test(a.status || '')
   const save = async () => {
-    const changes = Object.fromEntries(Object.entries(v).filter(([k, x]) => (row[k] || '') !== x))
-    if (!Object.keys(changes).length) return
-    const r = await send(() => api.patch(R + '/' + kind + '/' + encodeURIComponent(row.id), { data: changes }), say, 'Saved — it reaches the sheet and the app within a couple of minutes.')
-    if (r) { onSaved && onSaved(); refresh() }
+    if (busy) return
+    setBusy(true)
+    const sheetKeys = ['sold', 'sold_what', 'link', 'notes'].concat(['Showed', 'No-Show'].includes(o) ? ['outcome'] : [])
+    const changes = Object.fromEntries(sheetKeys.filter(k => (a[k] || '') !== v[k]).map(k => [k, v[k]]))
+    let ok = true
+    if (Object.keys(changes).length) ok = !!(await send(() => api.patch(R + '/appointments/' + encodeURIComponent(a.id), { data: changes }), say))
+    if (ok && o) {
+      const t = { follow_up_on: v.follow_up_on || null, next_action: v.next_action }
+      if (['Showed', 'No-Show'].includes(o)) t.outcome = o
+      if (o === 'Showed') Object.assign(t, { evo6_status: v.evo6_status || null, evo6_reason: v.evo6_reason })
+      if (o === 'No-Show') Object.assign(t, { noshow_reason: v.noshow_reason || null, contact_attempt: v.contact_attempt || null })
+      if (o === 'Cancelled') Object.assign(t, { cancel_reason: v.cancel_reason || null, further_follow_up: v.further_follow_up })
+      if (o === 'Rescheduled') Object.assign(t, { change_reason: v.change_reason || null })
+      ok = !!(await send(() => api.post(R + '/appointments/' + encodeURIComponent(a.id) + '/ticket', { data: t }), say))
+    }
+    setBusy(false)
+    if (ok) { say('Saved. It reaches the sheet and the app within a couple of minutes.'); onSaved && onSaved(); refresh() }
   }
+  const sel = (k, opts, blank = true) => <select value={v[k] ?? ''} onChange={e => set(k, e.target.value)}>{blank && <option value="" />}{opts.map(x => <option key={x} value={x}>{label(x)}</option>)}</select>
+  const sec = (title, children, open = true) => <details className="bk-card" open={open} style={{ padding: 10, marginBottom: 8 }}><summary style={{ cursor: 'pointer', fontWeight: 600 }}>{title}</summary><div style={{ marginTop: 8 }}>{children}</div></details>
+  const e6 = d.evo6 || {}
   return (
     <div className="bk-card" style={{ marginBottom: 12 }}>
       <h2>Your update</h2>
-      {fields.map(([k, l, opts, area]) => (
-        <div key={k} className="bk-field gold"><label>{l}</label>
-          {opts ? <select value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })}><option value="" />{opts.map(o => <option key={o}>{o}</option>)}</select>
-            : area ? <textarea value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} />
-              : <input value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} />}
-        </div>))}
-      <button className="bk-btn pri" onClick={save}>Save</button>
+      <div className="bk-field gold"><label>Outcome</label>{sel('outcome', me.choices.outcomes)}</div>
+
+      {o === 'Showed' && <>
+        {sec('Family Needs Assessment', <NeedsAssessment apptId={a.id} locked={false} />, false)}
+        {sec('Six Block referrals · ' + num(e6.collected || 0) + ' recorded', <>
+          <div className="bk-grid g2">
+            <div className="bk-field gold"><label>Collection status</label>{sel('evo6_status', me.choices.evo6)}</div>
+            {v.evo6_status && v.evo6_status !== 'complete' && <div className="bk-field gold"><label>Why not complete</label><input value={v.evo6_reason} onChange={e => set('evo6_reason', e.target.value)} placeholder="e.g. family will send names later" /></div>}
+          </div>
+          <p className="faint">Each name is its own record with its own contact permission. A referral is never treated as permission to market.</p>
+          <button className="bk-btn" onClick={() => go('evo6?new=' + encodeURIComponent(d.lead_id) + '&appt=' + encodeURIComponent(a.id))}><Icon name="network" />Add referral names</button></>, true)}
+        {sec('Sale', <>
+          <div className="bk-grid g2">
+            <div className="bk-field gold"><label>Sold?</label>{sel('sold', me.choices.sold)}</div>
+            <div className="bk-field gold"><label>What was sold</label><input value={v.sold_what} onChange={e => set('sold_what', e.target.value)} /></div>
+          </div>
+          {(d.sales || []).map(x => <div key={x.id} className="bk-line flat"><span>{usd(x.net_cents)} · {label(x.status)} · {(x.lines || []).map(l => l.category + (l.quantity > 1 ? ' × ' + l.quantity : '')).join(', ')}{x.sale_date ? ' · ' + fmtDate(x.sale_date) : ''}</span><Pill>{label(x.approval_status || 'pending')}</Pill></div>)}
+          {v.sold === 'Yes' && <p className="faint">Record each product with its amount so it counts in production and goes to your supervisor for approval.</p>}
+          <button className="bk-btn" onClick={() => setMode('sale')}><Icon name="dollar" />Record products and amounts</button></>, true)}
+        {sec('Next steps', <div className="bk-grid g2">
+          <div className="bk-field gold"><label>Next action</label><input value={v.next_action} onChange={e => set('next_action', e.target.value)} placeholder="e.g. Call back with memorial options" /></div>
+          <div className="bk-field gold"><label>Follow-up date</label><input type="date" value={v.follow_up_on} onChange={e => set('follow_up_on', e.target.value)} /></div></div>, true)}
+      </>}
+
+      {o === 'No-Show' && <div className="bk-grid g2">
+        <div className="bk-field gold"><label>Reason, if known</label>{sel('noshow_reason', me.choices.noshow_reasons || [])}</div>
+        <div className="bk-field gold"><label>Contact attempt</label>{sel('contact_attempt', me.choices.contact_attempts || [])}</div>
+        <div className="bk-field gold"><label>Next follow-up date</label><input type="date" value={v.follow_up_on} onChange={e => set('follow_up_on', e.target.value)} /></div>
+        <div className="bk-field gold"><label>Next action</label><input value={v.next_action} onChange={e => set('next_action', e.target.value)} /></div></div>}
+
+      {o === 'Rescheduled' && <>
+        <div className="bk-field gold"><label>Reason</label>{sel('change_reason', me.choices.reschedule_reasons || [])}</div>
+        {live ? <MoveAppointment id={a.id} a={a} onDone={() => { onSaved && onSaved(); refresh() }} onCancel={() => set('outcome', '')} />
+          : <p className="faint">This appointment isn't booked any more, so it can't be moved. Book a new one from the family.</p>}</>}
+
+      {o === 'Cancelled' && <>
+        <div className="bk-grid g2">
+          <div className="bk-field gold"><label>Cancellation reason</label>{sel('cancel_reason', me.choices.cancel_reasons || [])}</div>
+          <div className="bk-field gold"><label>More follow-up needed?</label><select value={v.further_follow_up === null ? '' : v.further_follow_up ? 'yes' : 'no'} onChange={e => set('further_follow_up', e.target.value === '' ? null : e.target.value === 'yes')}><option value="" /><option value="yes">Yes</option><option value="no">No</option></select></div>
+          {v.further_follow_up && <div className="bk-field gold"><label>Follow-up date</label><input type="date" value={v.follow_up_on} onChange={e => set('follow_up_on', e.target.value)} /></div>}
+        </div>
+        {live && <CancelAppointment id={a.id} a={a} onDone={() => { onSaved && onSaved(); refresh() }} onCancel={() => set('outcome', '')} />}</>}
+
+      <div className="bk-grid g2" style={{ marginTop: 8 }}>
+        <div className="bk-field gold"><label>Call link / details</label><input value={v.link} onChange={e => set('link', e.target.value)} /></div>
+      </div>
+      <div className="bk-field gold"><label>Team notes</label><textarea value={v.notes} onChange={e => set('notes', e.target.value)} /></div>
+      <button className="bk-btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
     </div>
   )
 }

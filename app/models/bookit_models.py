@@ -162,6 +162,13 @@ class BookitDisposition(Base):
     evo6_reason = Column(Text, nullable=True)
     follow_up_on = Column(Date, nullable=True)
     final_notes = Column(Text, nullable=True)
+    # Dec 5 directive s2 - fields that depend on the outcome
+    noshow_reason = Column(String, nullable=True)
+    contact_attempt = Column(String, nullable=True)
+    cancel_reason = Column(String, nullable=True)
+    further_follow_up = Column(Boolean, nullable=True)
+    change_reason = Column(String, nullable=True)            # why it was rescheduled
+    next_action = Column(String, nullable=True)
     is_draft = Column(Boolean, nullable=False, default=True)
     closed_at = Column(DateTime, nullable=True)
     closed_by = Column(String, nullable=True)
