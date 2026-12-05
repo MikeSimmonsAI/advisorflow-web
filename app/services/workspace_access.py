@@ -481,6 +481,24 @@ def program_brand(db: Session, user: User, host_slug: Optional[str] = None) -> O
         return None
 
 
+def _supervisor_orgs(db: Session, user: User) -> set:
+    """Workspaces where this login is a Restland BookIT supervisor (owner,
+    Dec 5): they see their own team in BookIT and nothing else there."""
+    out = set()
+    try:
+        from app.services.programs import identity as _ident
+        from app.services.bookit import core as _bk
+        for (org,) in db.query(Membership.scope_id).filter(
+                Membership.user_id == user.id, Membership.scope_type == SCOPE_CUSTOMER_ORG,
+                Membership.is_active.is_(True)).all():
+            prog = _ident.program_for_org(db, org)
+            if prog is not None and _bk.supervisor_of(prog, user) is not None:
+                out.add(org)
+    except Exception:                                    # pragma: no cover - never break sign-in
+        _log.warning("_supervisor_orgs failed for %s", getattr(user, "id", None), exc_info=True)
+    return out
+
+
 def bookit_only_orgs(db: Session, user: User) -> set:
     """Workspaces where this login exists ONLY for Restland BookIT (owner, Nov 26:
     a team or test login must see BookIT and nothing else of the workspace).
@@ -492,6 +510,7 @@ def bookit_only_orgs(db: Session, user: User) -> set:
     try:
         from app.models.program_models import ProgramTeamMember as _TM
         orgs = {o for (o,) in db.query(_TM.organization_id).filter(_TM.user_id == user.id).all()}
+        orgs |= _supervisor_orgs(db, user)               # a BookIT supervisor: their team view only (Dec 5)
         if not orgs:
             return set()
         mgr = {o for (o, r) in db.query(Membership.scope_id, Membership.role).filter(
@@ -534,7 +553,8 @@ def _bookit_contexts(db: Session, user: User, workspaces: List[Dict[str, Any]]) 
                                              _TM.user_id == user.id).first()
             manager = w.get("role") in ("org_admin", "super_admin", "manager")
             test = (_bk.cfg(prog).get("test_login") or {}).get("user_id") == user.id   # owner's test login
-            if (manager and (_bk.is_live(prog) or _bk.previewer(prog, user))) or (member and (_bk.is_live(prog) or test)):
+            sup = _bk.supervisor_of(prog, user) is not None and _bk.is_live(prog)       # a supervisor (Dec 5)
+            if (manager and (_bk.is_live(prog) or _bk.previewer(prog, user))) or (member and (_bk.is_live(prog) or test)) or sup:
                 out.append({"type": "restland_bookit", "label": "Restland BookIT",
                             "organization_id": w["organization_id"], "path": "/program/restland-bookit"})
     except Exception:
