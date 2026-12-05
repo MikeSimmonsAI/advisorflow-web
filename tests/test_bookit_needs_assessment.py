@@ -123,3 +123,27 @@ def test_supervisor_approves_team_production_never_their_own(setter, sample_advi
     with pytest.raises(core.BookitError):
         A.set_goals(db, prog, ann, {"advisors": {"Ann": "9"}})
     assert A.production(db, prog, ann)["goal_pct"] == 50.0
+
+
+def test_update_fields_follow_the_outcome(setter, sample_advisor):
+    from app.services.bookit import workflow
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    _live(db, prog)
+    ann = core.who(db, prog, _U("u-ann"), manager=False)
+    with pytest.raises(core.BookitError):
+        workflow.close_ticket(db, prog, ann, mine.id, {"outcome": "No-Show", "noshow_reason": "made up"})
+    db.rollback()
+    r = workflow.close_ticket(db, prog, ann, mine.id, {"outcome": "No-Show", "noshow_reason": "Forgot"})
+    db.commit()
+    assert r["disposition"]["noshow_reason"] == "Forgot"
+    with pytest.raises(core.BookitError) as e:
+        workflow.close_ticket(db, prog, ann, mine.id, {"close": True, "final_notes": "x"})
+    assert "contact attempt" in str(e.value) and "next follow-up date" in str(e.value)
+    db.rollback()
+    done = workflow.close_ticket(db, prog, ann, mine.id, {"close": True, "final_notes": "Left a voicemail",
+                                                          "contact_attempt": "Called - voicemail",
+                                                          "follow_up_on": "2026-12-08", "next_action": "Call Monday"})
+    assert not done["disposition"]["is_draft"] and done["disposition"]["next_action"] == "Call Monday"
+    with pytest.raises(core.BookitError) as e:
+        workflow.close_ticket(db, prog, ann, other.id, {})
+    db.rollback()

@@ -20,6 +20,13 @@ from app.services.bookit.core import MANAGEMENT, BookitError, Who, audit, kick, 
 from app.services.programs import restland_sheet as RS
 
 OUTCOMES = ("Showed", "No-Show", "Rescheduled", "Cancelled")
+NOSHOW_REASONS = ("Unknown", "Forgot", "Schedule conflict", "Illness or emergency", "Didn't answer the call",
+                  "Wrong time or address", "No longer interested", "Other")
+CONTACT_ATTEMPTS = ("Called - reached them", "Called - voicemail", "Called - no answer", "Texted", "Emailed",
+                    "No attempt yet")
+CANCEL_REASONS = ("Family asked to cancel", "Family declined", "Duplicate booking", "Booked by mistake",
+                  "Family moved away", "Family passed away", "Other")
+RESCHEDULE_REASONS = ("Family asked", "Advisor conflict", "Missed - rebooked", "Weather", "Other")
 
 
 def _d(v, label) -> Optional[date]:
@@ -154,6 +161,8 @@ def disposition_dict(d: Optional[BookitDisposition]) -> Optional[Dict[str, Any]]
     return {"outcome": d.outcome, "sales_disposition": d.sales_disposition, "pta_status": d.pta_status,
             "ppg_status": d.ppg_status, "evo6_status": d.evo6_status, "evo6_reason": d.evo6_reason,
             "follow_up_on": d.follow_up_on.isoformat() if d.follow_up_on else None, "final_notes": d.final_notes,
+            "noshow_reason": d.noshow_reason, "contact_attempt": d.contact_attempt, "cancel_reason": d.cancel_reason,
+            "further_follow_up": d.further_follow_up, "change_reason": d.change_reason, "next_action": d.next_action,
             "is_draft": d.is_draft, "closed_at": d.closed_at.isoformat() + "Z" if d.closed_at else None,
             "closed_by": d.closed_by}
 
@@ -196,6 +205,19 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
         d.final_notes = (body["final_notes"] or "").strip()[:4000] or None
     if "follow_up_on" in body:
         d.follow_up_on = _d(body["follow_up_on"], "Follow-up date")
+    for k, choices, label in (("noshow_reason", NOSHOW_REASONS, "No-show reason"),
+                              ("contact_attempt", CONTACT_ATTEMPTS, "Contact attempt"),
+                              ("cancel_reason", CANCEL_REASONS, "Cancellation reason"),
+                              ("change_reason", RESCHEDULE_REASONS, "Reschedule reason")):
+        if k in body:
+            v = body[k] or None
+            if v is not None and v not in choices:
+                raise BookitError("%s isn't one of the choices." % label)
+            setattr(d, k, v)
+    if "further_follow_up" in body:
+        d.further_follow_up = None if body["further_follow_up"] is None else bool(body["further_follow_up"])
+    if "next_action" in body:
+        d.next_action = (body["next_action"] or "").strip()[:300] or None
     closing = bool(body.get("close"))
     if closing:
         missing = []
@@ -216,6 +238,18 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
                 missing.append("the follow-up date")
             if d.sales_disposition == "closed_sale" and not _has_closed_sale(db, org, appointment_id):
                 missing.append("the sale's products and amounts (record the sale first)")
+        if d.outcome == "No-Show":
+            if not d.contact_attempt:
+                missing.append("the contact attempt")
+            if not d.follow_up_on:
+                missing.append("the next follow-up date")
+        if d.outcome == "Cancelled":
+            if not d.cancel_reason:
+                missing.append("the cancellation reason")
+            if d.further_follow_up is None:
+                missing.append("whether more follow-up is needed")
+            elif d.further_follow_up and not d.follow_up_on:
+                missing.append("the follow-up date")
         if not d.final_notes and d.outcome in ("Showed", "No-Show"):
             missing.append("final notes")
         if missing:

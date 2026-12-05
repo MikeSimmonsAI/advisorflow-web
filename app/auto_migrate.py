@@ -1847,6 +1847,13 @@ COLUMNS_TO_ADD = [
     ("bookit_sales", "approved_by", "VARCHAR"),
     ("bookit_sales", "approved_at", "TIMESTAMP"),
     ("bookit_sales", "approval_note", "TEXT"),
+    # Dec 5 - outcome-specific update fields
+    ("bookit_dispositions", "noshow_reason", "VARCHAR"),
+    ("bookit_dispositions", "contact_attempt", "VARCHAR"),
+    ("bookit_dispositions", "cancel_reason", "VARCHAR"),
+    ("bookit_dispositions", "further_follow_up", "BOOLEAN"),
+    ("bookit_dispositions", "change_reason", "VARCHAR"),
+    ("bookit_dispositions", "next_action", "VARCHAR"),
 ]
 
 # New whole tables to create — uses CREATE TABLE IF NOT EXISTS so safe on every boot.
