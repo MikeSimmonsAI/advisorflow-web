@@ -836,3 +836,28 @@ def advisor_books_test_family(body: TestFamilyIn, response: Response, db: Sessio
     from app.services.bookit.core import kick
     kick(prog)
     return out
+
+
+# ── supervisors (owner, Dec 5) ──────────────────────────────────────────────
+
+@router.get("/supervisors")
+def supervisors_list(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    from app.services.bookit import logins
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    _mgr(w)
+    return {"supervisors": logins.supervisors(db, prog)}
+
+
+@router.post("/supervisors")
+def supervisors_add(body: Body, request: Request, db: Session = Depends(get_db),
+                    user: User = Depends(require_tenant_user)):
+    """Owner only: add (or update) a supervisor - their login with manager
+    access to Restland, their code and phone; the set-password link is emailed
+    when email is true."""
+    from app.services.bookit import logins
+    _owner_only(user)
+    prog = _program(db, user)
+    d = body.data or {}
+    return _run(db, logins.add_supervisor, db, prog, user, d.get("code"), d.get("name"), d.get("email"),
+                d.get("phone"), _base(request), bool(d.get("email_link")))

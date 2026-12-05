@@ -17,7 +17,7 @@ need a test account so I can see what it looks like on their side").
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -180,3 +180,79 @@ def set_test_login(db: Session, prog, w: Who, actor, email: Optional[str], mirro
     c["test_login"] = t
     save_cfg(db, prog, c)
     return test_login(db, prog)
+
+
+# ── supervisors (owner, Dec 5) ──────────────────────────────────────────────
+#
+# A supervisor sees the whole Restland team in BookIT (Command Center, every
+# advisor's work) - the workspace "manager" role - but is never in the
+# appointment rotation and is never an advisor. Their profile (code, phone)
+# lives in BookIT's own settings. Advisor-to-supervisor assignments are NOT
+# made here: the owner has not set them.
+
+import re as _re
+
+_SUP_CODE = _re.compile(r"^SUP-\d{3}$")
+
+
+def supervisors(db: Session, prog) -> List[Dict[str, Any]]:
+    from app.models.models import User
+    out = []
+    for code, s in sorted((cfg(prog).get("supervisors") or {}).items()):
+        u = db.query(User).filter(User.id == s.get("user_id")).first() if s.get("user_id") else None
+        out.append({"code": code, "name": s.get("name"), "email": u.email if u else s.get("email"),
+                    "phone": s.get("phone"), "has_login": u is not None,
+                    "signed_in": bool(u and u.last_login_at), "active": bool(u and u.is_active)})
+    return out
+
+
+def add_supervisor(db: Session, prog, actor, code: str, name: str, email: str, phone: Optional[str],
+                   base_url: str, email_it: bool) -> Dict[str, Any]:
+    """Owner only (checked by the router). Find or create the login, give it
+    manager access to this workspace, save the profile, and - if they have
+    never signed in - send (or hand back) a one-time set-password link."""
+    from app.services import sales_staff, staff_activation
+    from app.services.workspace_access import grant_workspace_membership
+    from app.models.staff_models import PURPOSE_SETUP
+    from app.models.program_models import ProgramTeamMember as M
+    from fastapi import HTTPException
+    code = (code or "").strip().upper()
+    name = " ".join((name or "").split())
+    if not _SUP_CODE.match(code):
+        raise BookitError("Supervisor code looks like SUP-001.")
+    if not name or len(name) > 80:
+        raise BookitError("Add the supervisor's name.")
+    org = prog.organization_id
+    try:
+        email_n = sales_staff.assert_email(email)
+        user = sales_staff.find_identity(db, email_n)
+        created = user is None
+        if created:
+            user = sales_staff.create_identity(db, email_n, name, actor)
+        if getattr(user, "role", None) == "god_admin":
+            raise BookitError("That email is an owner login; pick a different one.", 409)
+        if db.query(M).filter(M.organization_id == org, M.user_id == user.id).first() is not None:
+            raise BookitError("That login belongs to an advisor on the team.", 409)
+        grant_workspace_membership(db, user.id, org, role="manager", granted_by=actor.id, commit=False)
+    except HTTPException as e:
+        raise BookitError(str(e.detail), e.status_code)
+    c = cfg(prog)
+    sups = dict(c.get("supervisors") or {})
+    for other, s in sups.items():
+        if other != code and s.get("user_id") == user.id:
+            raise BookitError("That login is already supervisor %s." % other, 409)
+    before = sups.get(code)
+    sups[code] = {"name": name, "email": user.email, "phone": (phone or "").strip()[:30] or None,
+                  "user_id": user.id}
+    c["supervisors"] = sups
+    save_cfg(db, prog, c)
+    audit(db, org, None, "supervisor", code, "add" if before is None else "update", "profile", before, sups[code],
+          reason="by %s" % (getattr(actor, "email", None) or "owner"))
+    link = {"emailed": False, "setup_url": None}
+    if user.last_login_at is None:
+        _row, raw = staff_activation.issue(db, user, actor, purpose=PURPOSE_SETUP)
+        url = staff_activation.activation_url(base_url, raw) + "&brand=restland"
+        sent = _email(user, url, base_url) if email_it else False
+        link = {"emailed": sent, "setup_url": None if sent else url}
+    db.flush()
+    return {"code": code, "name": name, "email": user.email, "new_account": created, **link}
