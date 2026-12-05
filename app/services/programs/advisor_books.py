@@ -272,6 +272,9 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
         b_staff, b_known = staff, known
         if b["test"]:
             b_staff, b_known = _test_state(db, prog, name, test_rows(db, prog.organization_id))
+            # changes made in BookIT on the test family (the board never has its rows)
+            if bookit_edits_in(db, prog, name, b_known, now):
+                b_staff, b_known = _test_state(db, prog, name, test_rows(db, prog.organization_id))
         for q in reqs:
             status, why = "Rejected", ""
             if not _ID.match(q["id"]):
@@ -555,20 +558,43 @@ def apply_direct(db, prog, name: str, tab: str, rec, edits: Dict[str, str], now:
     Returns what a booking did ("" when there was none)."""
     from app.services.programs import restland_sheet as RS
     old = json.loads(rec.staff_json or "{}")
-    old.setdefault("assigned", name)
+    old["assigned"] = old.get("assigned") or name          # already theirs: not a change
     new = dict(old)
     for k, v in edits.items():
         if k in RS.KEYS[tab]:
             new[k] = v
     new["assigned"] = name
     results: Dict[str, str] = {}
-    said = RS._apply(db, prog, tab, rec.row_id, rec.lead_id, old, new, now, results=results)
-    if said:
-        RS._note(db, prog.organization_id, rec.lead_id, "BookIT test workbook (%s): %s" % (name, "; ".join(said)))
+    RS._apply(db, prog, tab, rec.row_id, rec.lead_id, old, new, now, results=results)   # writes the family's note itself
     rec.staff_json = json.dumps({k: new.get(k, "") for k in RS.KEYS[tab]})
     rec.staff_changed_at = now
     db.flush()
     return results.get(rec.row_id, "")
+
+
+def bookit_edits_in(db, prog, name: str, known: Dict[str, Any], now: datetime) -> int:
+    """Edits made in Restland BookIT (the web app) on the test family's rows,
+    applied straight to the database - the same edit the board would have
+    applied - oldest first, so the newest change to a field wins."""
+    from app.models.program_models import HandoffPendingEdit as E
+    from app.services.programs import restland_sheet as RS
+    if not known:
+        return 0
+    todo = (db.query(E).filter(E.organization_id == prog.organization_id, E.applied_at.is_(None),
+                               E.row_id.in_(list(known))).order_by(E.created_at).all())
+    n = 0
+    for e in todo:
+        if e.key not in RS.BOARD_KEYS.get(e.tab, ()) or e.key == "assigned":
+            e.applied_at, e.result = now, "unknown_field" if e.key != "assigned" else "test_workbook_owns_it"
+            continue
+        val = e.value or ""
+        if e.key == "done":
+            val = "TRUE" if str(val).upper() == "TRUE" else ""
+        apply_direct(db, prog, name, e.tab, known[e.row_id], {e.key: val}, now)
+        e.applied_at, e.result = now, "applied"
+        n += 1
+    db.flush()
+    return n
 
 
 def test_family(db, prog, action: str, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -590,6 +616,10 @@ def test_family(db, prog, action: str, now: Optional[datetime] = None) -> Dict[s
         if ids:
             rows = [r for (r,) in db.query(BookingLink.id).filter(BookingLink.lead_id.in_(ids))]
             convs = [c for (c,) in db.query(ProgramConversation.id).filter(ProgramConversation.lead_id.in_(ids))]
+            from app.models.program_models import HandoffPendingEdit as E
+            row_ids = rows + ["FU-" + c for c in convs]
+            if row_ids:
+                db.query(E).filter(E.organization_id == org, E.row_id.in_(row_ids)).delete(synchronize_session=False)
             gone["board_records"] = db.query(R).filter(R.organization_id == org, R.lead_id.in_(ids)).delete(
                 synchronize_session=False)
             gone["notes"] = db.query(LeadNote).filter(LeadNote.lead_id.in_(ids)).delete(synchronize_session=False)
