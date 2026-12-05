@@ -43,6 +43,7 @@
  * a customer is not shown it.
  */
 import { Component } from 'react'
+import { api } from '../api/client'
 
 export default class PageBoundary extends Component {
   constructor(props) {
@@ -60,6 +61,16 @@ export default class PageBoundary extends Component {
     try {
       // eslint-disable-next-line no-console
       console.error('[page] render failed', error, info && info.componentStack)
+    } catch (e) { /* never let reporting be the thing that breaks */ }
+    // Tell the server too (Dec 5): a console on someone else's computer can't
+    // be read, so the error never reached anyone who could fix it.
+    try {
+      api.post('/health/client-errors', {
+        message: String((error && error.message) || error || '').slice(0, 500),
+        stack: String((error && error.stack) || '').slice(0, 2500),
+        component: String((info && info.componentStack) || '').slice(0, 1500),
+        path: typeof window !== 'undefined' ? window.location.pathname : '',
+      }).catch(() => {})
     } catch (e) { /* never let reporting be the thing that breaks */ }
   }
 
