@@ -18,7 +18,7 @@ const ADVISOR_NAV = [
   ['', 'My Day'], ['appointments', 'Appointments'], ['calendar', 'Calendar'], ['follow-ups', 'Follow-Ups'],
   ['families', 'My Families'], ['evo6', 'File Review 6 Block'], ['add-leads', 'At-Need 6 Block'],
   ['service', 'Service Requests'], ['sales', 'Sales & Revenue'], ['performance', 'Performance'],
-  ['notifications', 'Notifications'], ['profile', 'My Profile'],
+  ['notifications', 'Notifications'], ['availability', 'My Availability'], ['profile', 'My Profile'],
 ]
 // Operations: management only (owner, Nov 26: the 6 Blocks belong with the advisor's own work).
 const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Supervisor Teams'], ['command', 'Management']]
@@ -36,6 +36,7 @@ const HEADINGS = {
   performance: ['Performance', 'Your numbers', 'Team and advisor numbers'],
   notifications: ['Notifications', 'Reminders and alerts', 'Reminders and alerts'],
   profile: ['My Profile', 'Your account', 'Your account'],
+  availability: ['My Availability', 'Your hours, days off and visit types', 'Hours, days off and visit types'],
   advisors: ['Team', 'Advisors and their work', 'Advisors and their work'],
   'my-team': ['My Team', 'Today, upcoming and missed', 'Each supervisor’s team'],
   'add-leads': ['At-Need 6 Block', 'At-need families', 'At-need families'],
@@ -161,6 +162,7 @@ export default function BookitApp() {
                 <Route path="performance" element={<S.Performance />} />
                 <Route path="notifications" element={<S.Notifications onRead={() => setUnread(0)} />} />
                 <Route path="profile" element={<S.Profile />} />
+                <Route path="availability" element={<S.Availability />} />
                 {me.me.manager && <Route path="advisors" element={<S.Advisors />} />}
                 {me.me.manager && <Route path="my-team" element={<S.TeamGlance />} />}
                 {me.me.manager && <Route path="command" element={<S.Command />} />}
@@ -180,7 +182,7 @@ export default function BookitApp() {
           <div className="bk-scrim" onClick={() => setMore(false)} />
           <div className="bk-more" role="dialog" aria-label="More">
             {[['families', 'My Families', 'family'], ['calendar', 'Calendar', 'calendar'], ['performance', 'Performance', 'chart'],
-              ['notifications', 'Notifications', 'bell'], ['profile', 'My Profile', 'user'],
+              ['notifications', 'Notifications', 'bell'], ['availability', 'My Availability', 'calendar'], ['profile', 'My Profile', 'user'],
               ...(me?.me?.manager ? [['advisors', 'Team', 'users'], ['command', 'Management', 'shield']] : []),
               ['add-leads', 'At-Need 6 Block', 'heart'], ['service', 'Service Requests', 'wrench'], ['sales', 'Sales & Revenue', 'dollar']].map(([p, l, ic]) =>
               <button key={p} onClick={() => go(p)}><Icon name={ic} />{l}</button>)}
