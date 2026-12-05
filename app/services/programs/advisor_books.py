@@ -70,7 +70,7 @@ def books(prog) -> Dict[str, Dict[str, Any]]:
     for name, b in (cfg.get("advisor_books") or {}).items():
         if isinstance(b, dict) and b.get("id"):
             out[str(name)] = {"id": str(b["id"]), "email": str(b.get("email") or "").strip().lower(),
-                              "role": str(b.get("role") or "advisor")}
+                              "role": str(b.get("role") or "advisor"), "test": bool(b.get("test"))}
     return out
 
 
@@ -210,6 +210,17 @@ def check(kind: str, changes: Dict[str, Any], today_ymd: str) -> Tuple[Optional[
     return out, None, notes
 
 
+def _not_yet(db, booking_id: str, now: datetime) -> Optional[str]:
+    """Showed / No-Show only once the visit's time has come (the app refuses
+    attendance before then - so the workbook says so instead of Accepted)."""
+    from app.models.models import BookingLink
+    from app.services.programs import restland_sheet as RS
+    b = db.query(BookingLink).filter(BookingLink.id == booking_id).first() if db is not None else None
+    if b is not None and b.booked_time and b.booked_time.replace(tzinfo=None) > RS._central(now).replace(tzinfo=None):
+        return "This visit hasn't happened yet - record Showed or No-Show after it."
+    return None
+
+
 # ── one pass ────────────────────────────────────────────────────────────────
 def _done_ids(prog) -> List[str]:
     from app.services.programs import restland_sheet as RS
@@ -258,6 +269,9 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
             continue
         out["books"] += 1
         results = []
+        b_staff, b_known = staff, known
+        if b["test"]:
+            b_staff, b_known = _test_state(db, prog, name, test_rows(db, prog.organization_id))
         for q in reqs:
             status, why = "Rejected", ""
             if not _ID.match(q["id"]):
@@ -280,11 +294,11 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
                 else:
                     tab = {"appointment": RS.APPOINTMENTS, "followup": RS.FOLLOW_UPS}.get(q["kind"])
                     ref = changes.get("source_ref") if q["kind"] == "referral" else q["ref"]
-                    tab_of_ref = RS.APPOINTMENTS if ref in staff.get(RS.APPOINTMENTS, {}) else \
-                        RS.FOLLOW_UPS if ref in staff.get(RS.FOLLOW_UPS, {}) else None
+                    tab_of_ref = RS.APPOINTMENTS if ref in b_staff.get(RS.APPOINTMENTS, {}) else \
+                        RS.FOLLOW_UPS if ref in b_staff.get(RS.FOLLOW_UPS, {}) else None
                     look = tab or tab_of_ref
-                    cur = staff.get(look, {}).get(ref) if look else None
-                    rec = known.get(ref)
+                    cur = b_staff.get(look, {}).get(ref) if look else None
+                    rec = b_known.get(ref)
                     owner_of = (cur or {}).get("assigned") or (rec.assigned_to if rec is not None else "") or ""
                     if cur is None:
                         why = "That record isn't on the board any more."
@@ -294,22 +308,29 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
                         base = q["base"]
                         ver = rec.staff_changed_at.isoformat() if rec is not None and rec.staff_changed_at else ""
                         edits, err, notes = check(q["kind"], changes, today_ymd)
+                        if not err and look == RS.APPOINTMENTS and (edits or {}).get("outcome") in ("Showed", "No-Show"):
+                            err = _not_yet(db, ref, now)
                         if err:
                             why = err
                         elif base and ver and base != ver and tab and any(
                                 (cur.get(k) or "") not in ("", v) for k, v in (edits or {}).items() if k != "notes"):
                             why = "Someone changed this record after you opened it. Refresh and check it again."
                         else:
-                            for k, v in (edits or {}).items():
-                                if tab and k in RS.KEYS[tab]:
-                                    out["copy"].append((tab, ref, k, v))
+                            booked_text = None
+                            if b["test"]:
+                                # straight into the database (the board is never involved)
+                                booked_text = apply_direct(db, prog, name, tab, rec, edits or {}, now) if tab else ""
+                            else:
+                                for k, v in (edits or {}).items():
+                                    if tab and k in RS.KEYS[tab]:
+                                        out["copy"].append((tab, ref, k, v))
                             lead_id = RS._lead_for(db, look, ref)
                             # not Accepted yet: acknowledge() decides, after the pass commits
                             out["acks"].append({"book": b["id"], "row": q["row"], "id": q["id"], "ref": ref,
                                                 "kind": q["kind"], "booking": bool(
                                                     (edits or {}).get("appt_date") or (edits or {}).get("appt_time")),
                                                 "notes": [(lead_id, "BookIT (%s): %s" % (name, line))
-                                                          for line in notes]})
+                                                          for line in notes], "booked_text": booked_text})
                             done.add(q["id"])
                             status = "Queued"
             if status == "Queued":
@@ -346,7 +367,7 @@ def acknowledge(db, prog, client, acks: List[Dict[str, Any]], booking_results: D
     stamp = RS._ct_text(now)
     by_book: Dict[str, List[Dict[str, Any]]] = {}
     for a in acks:
-        booked = booking_results.get(a["ref"], "")
+        booked = a.get("booked_text") if a.get("booked_text") is not None else booking_results.get(a["ref"], "")
         if a["booking"] and booked and not booked.startswith("Booked"):
             status, why = "Problem", "Saved, but the appointment was not booked: %s" % booked
             got["problem"] += 1
@@ -421,7 +442,12 @@ def write_books(db, prog, client, rows, staff, known, now: datetime) -> Dict[str
     today_serial = int(central_serial(now))
     slots = open_times(db, prog)
     for name, b in bk.items():
-        appts, fus = _rows_for(name, rows, staff, known, today_serial)
+        if b["test"]:
+            t_rows = test_rows(db, prog.organization_id)
+            t_staff, t_known = _test_state(db, prog, name, t_rows)
+            appts, fus = _rows_for(name, t_rows, t_staff, t_known, today_serial)
+        else:
+            appts, fus = _rows_for(name, rows, staff, known, today_serial)
         ws = [["Advisor", name], ["Role", b["role"]], ["Last Sync (CT)", RS._ct_text(now)],
               ["Sync Status", "OK - %d appointments, %d follow-ups" % (len(appts), len(fus))],
               ["Monthly Goal", ""], ["Open Times", json.dumps(slots)],
@@ -451,3 +477,165 @@ def open_times(db, prog) -> List[Dict[str, str]]:
         t = "%d:%02d %s" % (h, s.minute, "AM" if s.hour < 12 else "PM")
         out.append({"date": s.strftime("%Y-%m-%d"), "time": t, "label": s.strftime("%a %b ") + str(s.day) + " - " + t})
     return out
+
+
+# ── the owner's TEST workbook (Dec 5): synthetic families only, saved straight to the database ──
+#
+# A workbook flagged "test" never sees a real family and never touches the
+# team's board. It holds only the synthetic family below (Lead.is_test, last
+# name BOOKIT2-TEST - already skipped by the board, the rotation, every send
+# path and reporting), and its saves are applied DIRECTLY to the database
+# through the same _apply the board uses. That is the one-source-of-truth road
+# every advisor workbook moves to; the test workbook takes it first.
+
+TEST_LAST = "BOOKIT2-TEST"
+
+
+def _test_leads(db, org: str):
+    from app.models.models import Lead
+    return (db.query(Lead).filter(Lead.organization_id == org, Lead.is_test.is_(True),
+                                  Lead.last_name == TEST_LAST).all())
+
+
+def test_rows(db, org: str) -> Dict[str, List[List[Any]]]:
+    """The synthetic family's appointments and follow-ups, in the board's own row shape."""
+    from app.models.models import BookingLink
+    from app.models.program_models import ProgramConversation
+    from app.services.programs import restland_sheet as RS
+    from app.services.volt.sheets_export import central_serial, safe
+    leads = {l.id: l for l in _test_leads(db, org)}
+    appts, fus = [], []
+    if not leads:
+        return {RS.APPOINTMENTS: appts, RS.FOLLOW_UPS: fus}
+    for b in (db.query(BookingLink).filter(BookingLink.lead_id.in_(list(leads)), BookingLink.booked_time.isnot(None))
+              .order_by(BookingLink.booked_time).all()):
+        lead = leads[b.lead_id]
+        bt = b.booked_time.replace(tzinfo=None)
+        status = RS.APPT_STATUS.get(b.status or "", (b.status or "").title())
+        appts.append([b.id, central_serial(b.created_at or datetime.utcnow()),
+                      RS._local_serial(datetime(bt.year, bt.month, bt.day)),
+                      round((bt.hour * 60 + bt.minute) / 1440.0, 8), bt.strftime("%A"), safe(RS._name(lead)),
+                      "", "", RS.HOW.get(b.meeting_type or "office", "At Restland"), "", status,
+                      "TEST - synthetic family for BookIT 2.0 checks"])
+    for c in (db.query(ProgramConversation).filter(ProgramConversation.organization_id == org,
+                                                   ProgramConversation.lead_id.in_(list(leads))).all()):
+        fus.append(RS._conv_row(db, c, leads[c.lead_id]))
+    return {RS.APPOINTMENTS: appts, RS.FOLLOW_UPS: fus}
+
+
+def _test_state(db, prog, name: str, rows) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+    """Staff state for the test rows from the database (no sheet involved);
+    every test row belongs to the test workbook's name."""
+    from app.models.program_models import HandoffSheetRow as R
+    from app.services.programs import restland_sheet as RS
+    org = prog.organization_id
+    staff: Dict[str, Dict[str, Any]] = {RS.APPOINTMENTS: {}, RS.FOLLOW_UPS: {}}
+    known: Dict[str, Any] = {}
+    for tab in (RS.APPOINTMENTS, RS.FOLLOW_UPS):
+        for i, r in enumerate(rows.get(tab) or []):
+            rid = str(r[0])
+            rec = db.query(R).filter(R.organization_id == org, R.row_id == rid).first()
+            if rec is None:
+                rec = R(organization_id=org, row_id=rid, tab=tab, lead_id=RS._lead_for(db, tab, rid),
+                        staff_json=json.dumps({k: "" for k in RS.KEYS[tab]}), assigned_to=name, assigned_at=datetime.utcnow())
+                db.add(rec)
+                db.flush()
+            if rec.assigned_to != name:
+                rec.assigned_to = name
+            vals = json.loads(rec.staff_json or "{}")
+            vals["assigned"] = name
+            vals["row"] = i + 2
+            staff[tab][rid] = vals
+            known[rid] = rec
+    return staff, known
+
+
+def apply_direct(db, prog, name: str, tab: str, rec, edits: Dict[str, str], now: datetime) -> str:
+    """A test-workbook save, straight into the database by the board's own rules.
+    Returns what a booking did ("" when there was none)."""
+    from app.services.programs import restland_sheet as RS
+    old = json.loads(rec.staff_json or "{}")
+    old.setdefault("assigned", name)
+    new = dict(old)
+    for k, v in edits.items():
+        if k in RS.KEYS[tab]:
+            new[k] = v
+    new["assigned"] = name
+    results: Dict[str, str] = {}
+    said = RS._apply(db, prog, tab, rec.row_id, rec.lead_id, old, new, now, results=results)
+    if said:
+        RS._note(db, prog.organization_id, rec.lead_id, "BookIT test workbook (%s): %s" % (name, "; ".join(said)))
+    rec.staff_json = json.dumps({k: new.get(k, "") for k in RS.KEYS[tab]})
+    rec.staff_changed_at = now
+    db.flush()
+    return results.get(rec.row_id, "")
+
+
+def test_family(db, prog, action: str, now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Owner only. create: one synthetic family (no phone, no email - nothing can
+    be sent) with one appointment yesterday at 8:00 PM (outside booking
+    hours, so no family's time is taken) and one open follow-up. clear: remove
+    them and everything the tests wrote on them."""
+    from datetime import timedelta
+    from app.models.models import BookingLink, Lead
+    from app.models.program_models import HandoffSheetRow as R, ProgramConversation, ProgramConversationTurn
+    from app.models.work_models import LeadNote
+    from app.services.programs import appointments as A
+    org = prog.organization_id
+    now = now or datetime.utcnow()
+    have = _test_leads(db, org)
+    if action == "clear":
+        ids = [l.id for l in have]
+        gone = {"families": len(ids)}
+        if ids:
+            rows = [r for (r,) in db.query(BookingLink.id).filter(BookingLink.lead_id.in_(ids))]
+            convs = [c for (c,) in db.query(ProgramConversation.id).filter(ProgramConversation.lead_id.in_(ids))]
+            gone["board_records"] = db.query(R).filter(R.organization_id == org, R.lead_id.in_(ids)).delete(
+                synchronize_session=False)
+            gone["notes"] = db.query(LeadNote).filter(LeadNote.lead_id.in_(ids)).delete(synchronize_session=False)
+            if convs:
+                db.query(ProgramConversationTurn).filter(ProgramConversationTurn.conversation_id.in_(convs)) \
+                    .delete(synchronize_session=False)
+            gone["follow_ups"] = db.query(ProgramConversation).filter(ProgramConversation.id.in_(convs)).delete(
+                synchronize_session=False) if convs else 0
+            from app.models.reset_models import AppointmentNotification
+            if rows:
+                db.query(AppointmentNotification).filter(AppointmentNotification.booking_id.in_(rows)).delete(
+                    synchronize_session=False)
+            gone["appointments"] = db.query(BookingLink).filter(BookingLink.lead_id.in_(ids)).delete(
+                synchronize_session=False)
+            sp = db.begin_nested()
+            try:
+                db.query(Lead).filter(Lead.id.in_(ids)).delete(synchronize_session=False)
+                sp.commit()
+            except Exception as exc:                     # noqa: BLE001 - kept as an invisible test record
+                sp.rollback()
+                gone["family_kept_as_test_record"] = str(exc)[:120]
+        return gone
+    if action != "create":
+        raise ValueError("action is create or clear")
+    if have:
+        return {"existing": True, "lead_id": have[0].id}
+    advisor = A.program_advisor(db, prog)
+    if advisor is None:
+        raise ValueError("No booking calendar is set for the program.")
+    from zoneinfo import ZoneInfo
+    from datetime import timezone
+    local = now.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Chicago")).replace(tzinfo=None)
+    # yesterday 8:00 PM: outside booking hours (no family's time is taken), already
+    # past (so it needs a closeout like every real visit, and no reminder can be due)
+    slot = (local - timedelta(days=1)).replace(hour=20, minute=0, second=0, microsecond=0)
+    lead = Lead(organization_id=org, first_name="BookIT2 Test Family", last_name=TEST_LAST, is_test=True,
+                status="referral", source="bookit2_test", source_detail="Synthetic family for BookIT 2.0 checks",
+                contact_channel="none")
+    db.add(lead)
+    db.flush()
+    b = BookingLink(lead_id=lead.id, user_id=advisor.id, status="booked", booked_time=slot, meeting_type="office",
+                    appt_label="TEST - BookIT 2.0")
+    c = ProgramConversation(organization_id=org, lead_id=lead.id, state="human", is_test=True,
+                            handoff_reason="TEST - synthetic follow-up for BookIT 2.0 checks",
+                            next_followup_at=now + timedelta(days=1))
+    db.add_all([b, c])
+    db.flush()
+    return {"existing": False, "lead_id": lead.id, "appointment_id": b.id, "follow_up_id": "FU-" + c.id,
+            "appointment_time": slot.isoformat()}

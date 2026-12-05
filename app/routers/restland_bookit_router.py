@@ -780,6 +780,7 @@ def advisor_books_set(body: AdvisorBooksIn, response: Response, db: Session = De
         bid = str((b or {}).get("id") or "").strip()
         email = str((b or {}).get("email") or "").strip().lower()
         role = str((b or {}).get("role") or "advisor").strip().lower()
+        test = str((b or {}).get("test") or "").strip().lower() in ("1", "true", "yes")
         if not name or len(name) > 60:
             raise HTTPException(status_code=422, detail="Each workbook needs the advisor's name.")
         if not _re.fullmatch(r"[A-Za-z0-9_-]{25,80}", bid):
@@ -791,7 +792,11 @@ def advisor_books_set(body: AdvisorBooksIn, response: Response, db: Session = De
         if bid in seen or bid == RS.sheet_id(prog):
             raise HTTPException(status_code=422, detail="%s: each advisor needs their own workbook." % name)
         seen.add(bid)
+        if test and role != "owner":
+            raise HTTPException(status_code=422, detail="%s: only the owner's workbook can be the test workbook." % name)
         clean[name] = {"id": bid, "email": email, "role": role}
+        if test:
+            clean[name]["test"] = True
     cfg = RS._cfg(prog)
     before = {"on": bool(cfg.get("advisor_books_on")), "books": cfg.get("advisor_books") or {}}
     cfg["advisor_books_on"], cfg["advisor_books"] = bool(body.on), clean
@@ -800,3 +805,34 @@ def advisor_books_set(body: AdvisorBooksIn, response: Response, db: Session = De
                target_id=prog.id, before=before, after={"on": bool(body.on), "books": clean}, commit=False)
     db.commit()
     return _books_view(prog)
+
+
+
+class TestFamilyIn(BaseModel):
+    action: str = "create"
+
+
+@router.post("/advisor-books/test-family")
+def advisor_books_test_family(body: TestFamilyIn, response: Response, db: Session = Depends(get_db),
+                              user: User = Depends(require_tenant_user)):
+    """Owner only: create (or clear) the one synthetic family the owner's TEST
+    workbook works on. No phone, no email, marked test everywhere - nothing
+    can be sent and the team's board never shows it."""
+    from app.routers.audit_log_router import log_action
+    from app.services.programs import advisor_books as AB
+    _nostore(response)
+    _owner_only(user)
+    prog = _program(db, user)
+    if body.action not in ("create", "clear"):
+        raise HTTPException(status_code=422, detail="action is create or clear.")
+    try:
+        out = AB.test_family(db, prog, body.action)
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(e))
+    log_action(db, prog.organization_id, user.id, action="bookit.test_family." + body.action,
+               target_type="outreach_program", target_id=prog.id, before=None, after=out, commit=False)
+    db.commit()
+    from app.services.bookit.core import kick
+    kick(prog)
+    return out
