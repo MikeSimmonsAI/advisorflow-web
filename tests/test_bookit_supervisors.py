@@ -24,10 +24,10 @@ def test_add_supervisor_makes_a_manager_login_and_profile(db_session, sample_org
     assert out["code"] == "SUP-001" and out["new_account"] and out["emailed"] and out["setup_url"] is None
     u = db_session.query(User).filter_by(email="donald.sharpii@nsmg.com").one()
     m = db_session.query(Membership).filter_by(user_id=u.id, scope_id=sample_org.id).one()
-    assert m.role == "manager" and m.is_active
+    assert m.role == "advisor" and m.is_active          # a plain seat, never manager
     s = L.supervisors(db_session, prog)
     assert s == [{"code": "SUP-001", "name": "Donald Sharp", "email": "donald.sharpii@nsmg.com",
-                  "phone": "972-865-1101", "has_login": True, "signed_in": False, "active": True}]
+                  "phone": "972-865-1101", "team": [], "has_login": True, "signed_in": False, "active": True}]
     # same again: updates, never a second login or a second supervisor
     L.add_supervisor(db_session, prog, sample_advisor, "SUP-001", "Donald Sharp II", "donald.sharpii@nsmg.com",
                      "972-865-1101", "https://app.evosyspro.live", False)

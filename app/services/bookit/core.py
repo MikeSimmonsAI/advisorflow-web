@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any, Dict, Iterable, Optional
+from typing import List, Any, Dict, Iterable, Optional
 
 from sqlalchemy.orm import Session
 
@@ -49,20 +49,26 @@ def is_live(prog) -> bool:
 class Who:
     """The caller, decided on the server."""
 
-    def __init__(self, user, manager: bool, name: Optional[str], member_id: Optional[str], view_only: bool = False):
+    def __init__(self, user, manager: bool, name: Optional[str], member_id: Optional[str], view_only: bool = False,
+                 team: Optional[List[str]] = None, supervisor: Optional[str] = None):
         self.user_id = user.id
         self.user_name = getattr(user, "full_name", None) or name or ""
         self.manager = manager
         self.name = name                                 # their team name (None for a manager with no seat)
         self.member_id = member_id
         self.view_only = view_only                       # the owner's test login: sees, never changes
+        self.team = list(team or [])                     # a supervisor's advisors (Dec 5)
+        self.supervisor = supervisor                     # the supervisor's code, e.g. SUP-001
 
     def sees(self, *assignees: Optional[str]) -> bool:
         """May this caller see a record assigned to any of these names?"""
-        return self.manager or (self.name is not None and self.name in [a for a in assignees if a])
+        names = [a for a in assignees if a]
+        return (self.manager or (self.name is not None and self.name in names)
+                or any(n in self.team for n in names))
 
     def as_dict(self) -> Dict[str, Any]:
-        return {"name": self.name or self.user_name, "manager": self.manager, "view_only": self.view_only}
+        return {"name": self.name or self.user_name, "manager": self.manager, "view_only": self.view_only,
+                "supervisor": self.supervisor, "team": self.team if self.supervisor else None}
 
 
 # Standing order (Nov 21): a new feature is visible only to the owner's own
@@ -110,6 +116,13 @@ def who(db: Session, prog, user, manager: bool) -> Who:
         if not test.get("mirrors"):
             raise BookitError("Pick which advisor the test login shows (Management > Settings).", 403)
         return Who(user, False, test["mirrors"], m.id, view_only=True)
+    sup = supervisor_of(prog, user)
+    if sup is not None:
+        # A supervisor (Dec 5): reads their own advisors' work only, changes nothing.
+        code, s = sup
+        if not is_live(prog):
+            raise BookitError("Restland BookIT isn't open for this login yet.", 403)
+        return Who(user, False, s.get("name"), None, view_only=True, team=list(s.get("team") or []), supervisor=code)
     if manager:
         if not is_live(prog) and not previewer(prog, user):
             raise BookitError("Restland BookIT isn't open for this login yet.", 403)
@@ -148,13 +161,28 @@ def _extra_owners(db: Session, org: str, lead_id: str) -> Iterable[str]:
     return [a for a in out if a]
 
 
+def supervisor_of(prog, user):
+    """(code, profile) when this login is one of the program's supervisors."""
+    for code, s in (cfg(prog).get("supervisors") or {}).items():
+        if s.get("user_id") and s.get("user_id") == getattr(user, "id", None):
+            return code, s
+    return None
+
+
 def is_view_only(db: Session, user) -> bool:
-    """Is this login the owner's view-only test login for any BookIT program?"""
+    """Is this login read-only in BookIT - the owner's test login, or a
+    supervisor (who reads their team's work and changes nothing)?"""
     from app.models.program_models import OutreachProgram as P, ProgramTeamMember as M
-    for (org,) in db.query(M.organization_id).filter(M.user_id == user.id).all():
+    from app.models.sales_models import Membership
+    orgs = {o for (o,) in db.query(M.organization_id).filter(M.user_id == user.id).all()}
+    orgs |= {o for (o,) in db.query(Membership.scope_id).filter(Membership.user_id == user.id,
+                                                                 Membership.is_active.is_(True)).all()}
+    for org in orgs:
         prog = db.query(P).filter(P.organization_id == org).first()
-        t = cfg(prog).get("test_login") or {} if prog else {}
-        if t.get("user_id") == user.id:
+        if prog is None:
+            continue
+        t = cfg(prog).get("test_login") or {}
+        if t.get("user_id") == user.id or supervisor_of(prog, user) is not None:
             return True
     return False
 

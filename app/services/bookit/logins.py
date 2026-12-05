@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.services.bookit.core import BookitError, Who, audit, cfg, save_cfg
+from app.services.bookit.core import BookitError, Who, audit, cfg, save_cfg, team_names
 
 TEST_NAME = "Test Advisor"
 
@@ -184,11 +184,11 @@ def set_test_login(db: Session, prog, w: Who, actor, email: Optional[str], mirro
 
 # ── supervisors (owner, Dec 5) ──────────────────────────────────────────────
 #
-# A supervisor sees the whole Restland team in BookIT (Command Center, every
-# advisor's work) - the workspace "manager" role - but is never in the
-# appointment rotation and is never an advisor. Their profile (code, phone)
-# lives in BookIT's own settings. Advisor-to-supervisor assignments are NOT
-# made here: the owner has not set them.
+# A supervisor sees ONLY their own advisors' work (owner, Dec 5: "they need
+# to only see their team"), read-only, on one screen: today, upcoming and
+# missed. They are never in the rotation and never an advisor, and they are
+# NOT workspace managers - their access is a plain workspace seat plus their
+# profile here (code, phone, team), which BookIT checks on every request.
 
 import re as _re
 
@@ -201,13 +201,13 @@ def supervisors(db: Session, prog) -> List[Dict[str, Any]]:
     for code, s in sorted((cfg(prog).get("supervisors") or {}).items()):
         u = db.query(User).filter(User.id == s.get("user_id")).first() if s.get("user_id") else None
         out.append({"code": code, "name": s.get("name"), "email": u.email if u else s.get("email"),
-                    "phone": s.get("phone"), "has_login": u is not None,
+                    "phone": s.get("phone"), "team": list(s.get("team") or []), "has_login": u is not None,
                     "signed_in": bool(u and u.last_login_at), "active": bool(u and u.is_active)})
     return out
 
 
 def add_supervisor(db: Session, prog, actor, code: str, name: str, email: str, phone: Optional[str],
-                   base_url: str, email_it: bool) -> Dict[str, Any]:
+                   base_url: str, email_it: bool, team: Optional[List[str]] = None) -> Dict[str, Any]:
     """Owner only (checked by the router). Find or create the login, give it
     manager access to this workspace, save the profile, and - if they have
     never signed in - send (or hand back) a one-time set-password link."""
@@ -233,7 +233,8 @@ def add_supervisor(db: Session, prog, actor, code: str, name: str, email: str, p
             raise BookitError("That email is an owner login; pick a different one.", 409)
         if db.query(M).filter(M.organization_id == org, M.user_id == user.id).first() is not None:
             raise BookitError("That login belongs to an advisor on the team.", 409)
-        grant_workspace_membership(db, user.id, org, role="manager", granted_by=actor.id, commit=False)
+        # a plain seat - never manager: what they see is decided by their team below
+        grant_workspace_membership(db, user.id, org, role="advisor", granted_by=actor.id, commit=False)
     except HTTPException as e:
         raise BookitError(str(e.detail), e.status_code)
     c = cfg(prog)
@@ -242,8 +243,14 @@ def add_supervisor(db: Session, prog, actor, code: str, name: str, email: str, p
         if other != code and s.get("user_id") == user.id:
             raise BookitError("That login is already supervisor %s." % other, 409)
     before = sups.get(code)
+    names = team_names(db, org)
+    if team is None:
+        team = list((before or {}).get("team") or [])
+    bad = [t for t in team if t not in names]
+    if bad:
+        raise BookitError("Not on the Restland team: %s." % ", ".join(bad))
     sups[code] = {"name": name, "email": user.email, "phone": (phone or "").strip()[:30] or None,
-                  "user_id": user.id}
+                  "user_id": user.id, "team": list(dict.fromkeys(team))}
     c["supervisors"] = sups
     save_cfg(db, prog, c)
     audit(db, org, None, "supervisor", code, "add" if before is None else "update", "profile", before, sups[code],

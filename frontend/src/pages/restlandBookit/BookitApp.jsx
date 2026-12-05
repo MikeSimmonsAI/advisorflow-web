@@ -21,7 +21,7 @@ const ADVISOR_NAV = [
   ['notifications', 'Notifications'], ['profile', 'My Profile'],
 ]
 // Operations: management only (owner, Nov 26: the 6 Blocks belong with the advisor's own work).
-const OPS_MANAGER = [['advisors', 'Team'], ['command', 'Management']]
+const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Supervisor Teams'], ['command', 'Management']]
 // Management is one menu item; its four screens are tabs inside it.
 const MANAGEMENT = [['command', 'Command Center'], ['team', 'Advisor Management'], ['audit', 'Activity Audit'], ['settings', 'Settings']]
 const MANAGEMENT_KEYS = MANAGEMENT.map(([p]) => p)
@@ -37,6 +37,7 @@ const HEADINGS = {
   notifications: ['Notifications', 'Reminders and alerts', 'Reminders and alerts'],
   profile: ['My Profile', 'Your account', 'Your account'],
   advisors: ['Team', 'Advisors and their work', 'Advisors and their work'],
+  'my-team': ['My Team', 'Today, upcoming and missed', 'Each supervisor’s team'],
   'add-leads': ['At-Need 6 Block', 'At-need families', 'At-need families'],
   service: ['Service Requests', 'Family requests', 'Family requests'],
   sales: ['Sales & Revenue', 'Your recorded sales', 'Every advisor'],
@@ -90,7 +91,8 @@ export default function BookitApp() {
 
   const sub = loc.pathname.slice(BASE.length).replace(/^\//, '').split('/')[0]
   const manager = !!me?.me?.manager
-  const head = HEADINGS[sub]
+  const supervisor = !!me?.me?.supervisor              // reads their own team only (Dec 5)
+  const head = supervisor ? HEADINGS['my-team'] : HEADINGS[sub]
   const inManagement = MANAGEMENT_KEYS.includes(sub)
   const ctx = useMemo(() => ({ me, say, refresh, tick, go, base: BASE, toolbar }), [me, say, refresh, tick, go, toolbar])
 
@@ -112,12 +114,13 @@ export default function BookitApp() {
             <i />{fresh.ok ? (fresh.at ? 'Updated ' + fresh.at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Loading') : 'Reconnecting…'}
           </span>
           <button className="bk-iconbtn" onClick={() => go('notifications')} aria-label="Notifications"><Icon name="bell" />{unread > 0 && <span className="dot" />}</button>
-          <span className="bk-top-who">{me?.me?.view_only ? 'Test login · viewing ' + (me.me.name || '')
+          <span className="bk-top-who">{supervisor ? (me.me.name || '') + ' · Supervisor' : me?.me?.view_only ? 'Test login · viewing ' + (me.me.name || '')
             : (me?.me?.name || '') + (me && !me.live_for_team ? ' · Owner preview' : '')}</span>
         </header>
         <aside className="bk-rail" aria-label="BookIT navigation">
-          <div className="caption">Advisor workspace</div>
-          {ADVISOR_NAV.map(([p, l]) => (
+          <div className="caption">{supervisor ? 'Supervisor' : 'Advisor workspace'}</div>
+          {supervisor && <button className="bk-nav on" onClick={() => go('')} aria-current="page"><span>My Team</span></button>}
+          {!supervisor && ADVISOR_NAV.map(([p, l]) => (
             <button key={p} className={'bk-nav' + (sub === p ? ' on' : '')} onClick={() => go(p)} aria-current={sub === p ? 'page' : undefined}>
               <span>{l}</span>{p === 'notifications' && unread > 0 && <span className="badge err">{unread}</span>}
             </button>
@@ -132,14 +135,19 @@ export default function BookitApp() {
         </aside>
         <main className="bk-main">
           <div className="bk-page">
-            {me?.me?.view_only && <div className="bk-alert" style={{ marginBottom: 16 }}><b>Test login</b> - you're seeing BookIT exactly as <b>{me.me.name}</b> sees it. View only: nothing you click here changes anything.</div>}
+            {me?.me?.view_only && !supervisor && <div className="bk-alert" style={{ marginBottom: 16 }}><b>Test login</b> - you're seeing BookIT exactly as <b>{me.me.name}</b> sees it. View only: nothing you click here changes anything.</div>}
             {me && head && <div className="bk-toolbar">
               <div><p className="muted">Restland · {manager ? head[2] : head[1]}</p><h1>{head[0]}</h1></div>
               <div className="bk-toolbar-slot" ref={setToolbar} />
             </div>}
             {me && manager && inManagement && <div className="bk-subtabs" role="tablist">{MANAGEMENT.map(([p, l]) =>
               <button key={p} role="tab" aria-selected={sub === p} className={'bk-btn' + (sub === p ? ' pri' : '')} onClick={() => go(p)}>{l}</button>)}</div>}
-            {!me ? <div className="bk-card"><div className="bk-skel" /><div className="bk-skel" style={{ width: '70%' }} /></div> : (
+            {!me ? <div className="bk-card"><div className="bk-skel" /><div className="bk-skel" style={{ width: '70%' }} /></div> : supervisor ? (
+              <Routes>
+                <Route index element={<S.TeamGlance />} />
+                <Route path="*" element={<Navigate to={BASE} replace />} />
+              </Routes>
+            ) : (
               <Routes>
                 <Route index element={<S.MyDay />} />
                 <Route path="appointments" element={<S.Appointments />} />
@@ -154,6 +162,7 @@ export default function BookitApp() {
                 <Route path="notifications" element={<S.Notifications onRead={() => setUnread(0)} />} />
                 <Route path="profile" element={<S.Profile />} />
                 {me.me.manager && <Route path="advisors" element={<S.Advisors />} />}
+                {me.me.manager && <Route path="my-team" element={<S.TeamGlance />} />}
                 {me.me.manager && <Route path="command" element={<S.Command />} />}
                 {me.me.manager && <Route path="team" element={<S.Team />} />}
                 {me.me.manager && <Route path="audit" element={<S.Audit />} />}
@@ -163,10 +172,10 @@ export default function BookitApp() {
             )}
           </div>
         </main>
-        <nav className="bk-bottom" aria-label="BookIT">
+        {!supervisor && <nav className="bk-bottom" aria-label="BookIT">
           {BOTTOM.map(([p, l, ic]) => <button key={p} className={sub === p ? 'on' : ''} onClick={() => go(p)}><Icon name={ic} />{l}</button>)}
           <button onClick={() => setMore(true)}><Icon name="more" />More</button>
-        </nav>
+        </nav>}
         {more && <>
           <div className="bk-scrim" onClick={() => setMore(false)} />
           <div className="bk-more" role="dialog" aria-label="More">
@@ -179,7 +188,7 @@ export default function BookitApp() {
             <button onClick={() => nav('/workspaces')}><Icon name="out" />Program Access</button>
           </div>
         </>}
-        {!copilot && <button className="bk-btn pri bk-fab" onClick={() => setCopilot(true)}><Icon name="spark" />FSA Coach</button>}
+        {!copilot && !supervisor && <button className="bk-btn pri bk-fab" onClick={() => setCopilot(true)}><Icon name="spark" />FSA Coach</button>}
         {copilot && <S.Coach onClose={() => setCopilot(false)} />}
         <Toast toast={toast} />
       </div>
