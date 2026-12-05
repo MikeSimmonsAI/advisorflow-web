@@ -24,7 +24,15 @@ How it fits the existing handoff-sheet sync (restland_sheet):
 
 Config (handoff_sheet settings): "advisor_books": {"<advisor name>":
 {"id": "<spreadsheet id>", "email": "<advisor's Google account>"}}, and
-"advisor_books_on": true. Off (the default) = nothing here runs.
+"advisor_books_on": true. Off (the default) = nothing here runs. Set by the
+owner only (POST /restland-bookit/advisor-books).
+
+Accepted only after it is saved (owner directive, Dec 4 night): a request is
+never marked Accepted, and its id never remembered, until the board edit has
+gone in AND the pass that applies it to the app has committed. requests_in
+only checks and queues; acknowledge() runs after team_pass commits. If the
+pass fails anywhere before that, the request stays Pending and is tried again
+next pass (the edits are absolute values, so a retry changes nothing twice).
 """
 from __future__ import annotations
 
@@ -235,15 +243,13 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
     edits come back as copy_to_main tuples; notes go on the family at once."""
     from app.services.programs import restland_sheet as RS
     from app.services.volt.sheets_export import central_serial
-    out: Dict[str, Any] = {"copy": [], "accepted": 0, "rejected": 0, "books": 0}
+    out: Dict[str, Any] = {"copy": [], "acks": [], "accepted": 0, "rejected": 0, "books": 0}
     bk = books(prog)
     if not bk:
         return out
     done = set(_done_ids(prog))
     owners = owner_emails(prog)
     today_ymd = RS._central(now).strftime("%Y-%m-%d")
-    stamp = RS._ct_text(now)
-    new_done: List[str] = []
     for name, b in bk.items():
         try:
             reqs = read_requests(client, b["id"])
@@ -298,11 +304,16 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
                                 if tab and k in RS.KEYS[tab]:
                                     out["copy"].append((tab, ref, k, v))
                             lead_id = RS._lead_for(db, look, ref)
-                            for line in notes:
-                                RS._note(db, prog.organization_id, lead_id, "BookIT (%s): %s" % (name, line))
-                            status, why = "Accepted", "Applied %s." % stamp
-                            new_done.append(q["id"])
+                            # not Accepted yet: acknowledge() decides, after the pass commits
+                            out["acks"].append({"book": b["id"], "row": q["row"], "id": q["id"], "ref": ref,
+                                                "kind": q["kind"], "booking": bool(
+                                                    (edits or {}).get("appt_date") or (edits or {}).get("appt_time")),
+                                                "notes": [(lead_id, "BookIT (%s): %s" % (name, line))
+                                                          for line in notes]})
                             done.add(q["id"])
+                            status = "Queued"
+            if status == "Queued":
+                continue
             out["accepted" if status == "Accepted" else "rejected"] += 1
             results.append({"range": "'%s'!H%d:J%d" % (REQ, q["row"], q["row"]),
                             "values": [[status if status == "Accepted" else "Rejected", why, central_serial(now)]]})
@@ -312,8 +323,45 @@ def requests_in(db, prog, client, staff, known, now: datetime) -> Dict[str, Any]
                     spreadsheetId=b["id"], body={"valueInputOption": "RAW", "data": results}).execute()
             except Exception as exc:                     # noqa: BLE001 - the ids are remembered, so a retry is a no-op
                 log.warning("advisor book %s results not written: %s", name, str(exc)[:200])
-    _remember(prog, new_done)
     return out
+
+
+def acknowledge(db, prog, client, acks: List[Dict[str, Any]], booking_results: Dict[str, str],
+                now: datetime) -> Dict[str, int]:
+    """Called by team_pass AFTER its commit: the board edits are in and the
+    app has applied them. Notes and the remembered ids go in one commit; only
+    then does the workbook hear Accepted. A booking the app refused says so."""
+    from app.services.programs import restland_sheet as RS
+    from app.services.volt.sheets_export import central_serial
+    got = {"accepted": 0, "problem": 0}
+    if not acks:
+        return got
+    for a in acks:
+        for lead_id, line in a["notes"]:
+            RS._note(db, prog.organization_id, lead_id, line)
+    cfg = RS._cfg(prog)
+    cfg["advisor_books_done"] = (list(cfg.get("advisor_books_done") or []) + [a["id"] for a in acks])[-DONE_KEEP:]
+    RS._save_cfg(prog, cfg)
+    db.commit()                                          # the point of no return: saved, so say so
+    stamp = RS._ct_text(now)
+    by_book: Dict[str, List[Dict[str, Any]]] = {}
+    for a in acks:
+        booked = booking_results.get(a["ref"], "")
+        if a["booking"] and booked and not booked.startswith("Booked"):
+            status, why = "Problem", "Saved, but the appointment was not booked: %s" % booked
+            got["problem"] += 1
+        else:
+            status, why = "Accepted", "Applied %s.%s" % (stamp, (" " + booked) if booked else "")
+            got["accepted"] += 1
+        by_book.setdefault(a["book"], []).append({"range": "'%s'!H%d:J%d" % (REQ, a["row"], a["row"]),
+                                                  "values": [[status, why[:MAX_TEXT], central_serial(now)]]})
+    for bid, data in by_book.items():
+        try:
+            client.spreadsheets().values().batchUpdate(
+                spreadsheetId=bid, body={"valueInputOption": "RAW", "data": data}).execute()
+        except Exception as exc:                         # noqa: BLE001 - remembered: next pass says "Already applied"
+            log.warning("advisor book results not written: %s", str(exc)[:200])
+    return got
 
 
 def _rows_for(name: str, rows, staff, known, today_serial: float) -> Tuple[List[List[Any]], List[List[Any]]]:

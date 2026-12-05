@@ -41,7 +41,15 @@ def _req(rid, kind, ref, changes, by="kitty.arnold@nsmg.com", base=""):
     return [rid, "2026-12-04 14:00:00", by, kind, ref, json.dumps(changes), base, "Pending", "", ""]
 
 
-def _run(rows, monkeypatch, prog=None, staff=None, known=None):
+class _Db:
+    def __init__(self):
+        self.commits = 0
+
+    def commit(self):
+        self.commits += 1
+
+
+def _run(rows, monkeypatch, prog=None, staff=None, known=None, ack=True, booking_results=None):
     prog = prog or _prog()
     notes = []
     monkeypatch.setattr(RS, "_lead_for", lambda db, tab, rid: "lead-" + rid)
@@ -53,6 +61,8 @@ def _run(rows, monkeypatch, prog=None, staff=None, known=None):
     known = known if known is not None else {}
     client = _Client({"BOOK-K": [list(AB.REQ_HEAD)] + rows})
     out = AB.requests_in(None, prog, client, staff, known, NOW)
+    if ack:                                      # team_pass calls this only after its own commit
+        out["acked"] = AB.acknowledge(_Db(), prog, client, out["acks"], booking_results or {}, NOW)
     res = {w["range"]: w["values"][0] for w in client.writes.get("BOOK-K", [])}
     return out, res, notes, prog
 
@@ -65,7 +75,7 @@ def test_closeout_on_own_appointment_is_accepted_and_goes_to_the_board(monkeypat
     out, res, notes, _ = _run([_req("R1-aaaaaaaa", "appointment", "A1",
                                     {"outcome": "Showed", "sold": "Yes", "sold_what": "Vault", "amount": "1450",
                                      "notes": "Great visit"})], monkeypatch)
-    assert out["accepted"] == 1 and out["rejected"] == 0
+    assert out["acked"]["accepted"] == 1 and out["rejected"] == 0
     assert (RS.APPOINTMENTS, "A1", "outcome", "Showed") in out["copy"]
     assert (RS.APPOINTMENTS, "A1", "sold_what", "Vault") in out["copy"]
     assert res["'Requests'!H2:J2"][0] == "Accepted"
@@ -93,7 +103,7 @@ def test_blank_account_fails_closed(monkeypatch):
 def test_the_same_request_twice_is_applied_once(monkeypatch):
     r = _req("R5-aaaaaaaa", "appointment", "A1", {"outcome": "No-Show"})
     out, _, _, prog = _run([r], monkeypatch)
-    assert out["accepted"] == 1 and len(out["copy"]) == 1
+    assert out["acked"]["accepted"] == 1 and len(out["copy"]) == 1
     out2, res2, _, _ = _run([r], monkeypatch, prog=prog)
     assert out2["copy"] == [] and res2["'Requests'!H2:J2"][1] == "Already applied."
 
@@ -158,3 +168,35 @@ def test_workbook_gets_only_that_advisors_rows(monkeypatch):
     flat = json.dumps(client.writes["BOOK-K"])
     assert "Fam A1" in flat and "Fam F1" in flat
     assert "Fam A2" not in flat and "Fam F2" not in flat
+
+
+# ── Accepted only after it is saved (owner directive, Dec 4 night) ──────────
+
+def test_nothing_is_accepted_or_remembered_before_the_pass_commits(monkeypatch):
+    """TEST K: the pass fails after the check - the request must stay Pending,
+    no note written, its id not remembered, so the next pass tries again."""
+    r = _req("R20-aaaaaaa", "appointment", "A1", {"outcome": "Showed", "sold": "Yes", "sold_what": "Vault", "amount": "1450"})
+    out, res, notes, prog = _run([r], monkeypatch, ack=False)
+    assert len(out["acks"]) == 1 and out["copy"]
+    assert res == {} and notes == []
+    assert "R20-aaaaaaa" not in AB._done_ids(prog)
+    out2, res2, notes2, prog2 = _run([r], monkeypatch, prog=prog)        # next pass: applied, once
+    assert res2["'Requests'!H2:J2"][0] == "Accepted" and len(notes2) == 1
+    assert AB._done_ids(prog2) == ["R20-aaaaaaa"]
+
+
+def test_a_refused_booking_is_not_reported_as_booked(monkeypatch):
+    ok = _req("R21-aaaaaaa", "followup", "F1", {"fu_result": "Talked - booked appointment",
+                                                 "appt_date": "2026-12-08", "appt_time": "2:30 PM",
+                                                 "appt_how": "At Restland"})
+    out, res, _, _ = _run([ok], monkeypatch,
+                          booking_results={"F1": "Not booked: that time is taken - pick another"})
+    assert res["'Requests'!H2:J2"][0] == "Problem" and "not booked" in res["'Requests'!H2:J2"][1]
+
+
+def test_a_good_booking_says_booked(monkeypatch):
+    ok = _req("R22-aaaaaaa", "followup", "F1", {"fu_result": "Talked - booked appointment",
+                                                 "appt_date": "2026-12-08", "appt_time": "2:30 PM",
+                                                 "appt_how": "At Restland"})
+    out, res, _, _ = _run([ok], monkeypatch, booking_results={"F1": "Booked Tue Dec 8 2:30 PM"})
+    assert res["'Requests'!H2:J2"][0] == "Accepted" and "Booked Tue Dec 8" in res["'Requests'!H2:J2"][1]
