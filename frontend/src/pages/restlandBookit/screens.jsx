@@ -396,7 +396,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
         <div className="bk-card" style={{ marginBottom: 12 }}>
           <dl className="bk-kv">
             <dt>Visit type</dt><dd><VisitTag v={a.visit} />{a.visit_detail ? ' ' + a.visit_detail : ''}{a.visit === 'unknown' && a.how ? ' (recorded as “' + a.how + '”)' : ''}</dd>
-            <dt>Status</dt><dd>{statusBadge(a.outcome || a.status)}</dd>
+            <dt>Status</dt><dd><Pill>{a.outcome || a.status}</Pill></dd>
             <dt>Assigned to</dt><dd>{d.assigned || '—'}</dd>
             <dt>Phone</dt><dd>{a.phone || '—'}</dd><dt>Email</dt><dd>{a.email || '—'}</dd>
             {a.home_address && <><dt>{a.visit === 'offsite' ? 'Visit address' : 'Home address'}</dt><dd>{a.home_address}</dd></>}
@@ -1077,7 +1077,7 @@ function FamilyPanel({ id, onClose }) {
         <dt>Came from</dt><dd>{label(f.source)}</dd><dt>Appointments</dt><dd>{d.appointments.length}</dd><dt>Follow-ups</dt><dd>{d.follow_ups.length}</dd>
         <dt>Permission to Access</dt><dd>{label(d.paperwork.pta_status)}</dd><dt>Planning Guide</dt><dd>{label(d.paperwork.ppg_status)}</dd>
         <dt>Texts / email</dt><dd>{f.allow_sms === false ? 'Texts off' : 'Texts on'} · {f.allow_email === false ? 'Email off' : 'Email on'}</dd></dl></div>}
-      {tab === 'appointments' && <div className="bk-card">{d.appointments.length ? d.appointments.map(a => <div key={a.id} className="bk-row"><div className="ic"><Icon name="calendar" /></div><div><div className="t">{fmtDate(a.date)} · {fmtTime(a.time)}</div><div className="d">{a.how}</div></div><div className="r">{statusBadge(a.outcome || a.status)}</div></div>) : <Empty>None.</Empty>}</div>}
+      {tab === 'appointments' && <div className="bk-card">{d.appointments.length ? d.appointments.map(a => <div key={a.id} className="bk-row"><div className="ic"><Icon name="calendar" /></div><div><div className="t">{fmtDate(a.date)} · {fmtTime(a.time)}</div><div className="d">{a.how}</div></div><div className="r"><Pill>{a.outcome || a.status}</Pill></div></div>) : <Empty>None.</Empty>}</div>}
       {tab === 'follow-ups' && <div className="bk-card">{d.follow_ups.length ? d.follow_ups.map(x => <div key={x.id} className="bk-row"><div className="ic"><Icon name="repeat" /></div><div><div className="t">{(x.why || '').split('\n')[0]}</div><div className="d">{x.fu_result || x.said}</div></div><div className="r"><span className="badge">{x.status}</span></div></div>) : <Empty>None.</Empty>}</div>}
       {tab === 'paperwork' && <div className="bk-card">
         <div className="bk-field gold"><label>Permission to Access</label><select value={d.paperwork.pta_status} onChange={e => pw('pta_status', e.target.value)}>{me.choices.pta.map(o => <option key={o} value={o}>{label(o)}</option>)}</select></div>
