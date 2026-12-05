@@ -1886,6 +1886,7 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
     # 0a. saves made in each advisor's private BookIT workbook (Dec 4) - checked
     #     on the server (owner of the record, allowed fields, signed-in account,
     #     applied once), then the same road as edits typed on the board
+    req: Dict[str, Any] = {"acks": []}
     try:
         from app.services.programs import advisor_books as AB
         req = AB.requests_in(db, prog, client, staff, known, now)
@@ -1897,6 +1898,7 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
             out["advisor_book_requests"] = {"accepted": req["accepted"], "rejected": req["rejected"]}
     except Exception as exc:                             # noqa: BLE001 - the board still syncs
         db.rollback()
+        req = {"acks": []}                               # nothing acknowledged: they stay Pending
         log.warning("advisor workbook requests not read: %s", str(exc)[:300])
     # 0b. changes made on the team board (owner, Nov 25) - the same road
     try:
@@ -2183,6 +2185,14 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
     cfg["paused"] = paused
     _save_cfg(prog, cfg)
     db.commit()
+    # 6. only now - edits on the board and applied in the app - do workbook saves hear Accepted
+    if req.get("acks"):
+        try:
+            from app.services.programs import advisor_books as AB
+            out["advisor_book_acks"] = AB.acknowledge(db, prog, client, req["acks"], booking_results, now)
+        except Exception as exc:                         # noqa: BLE001 - not remembered: retried next pass
+            db.rollback()
+            log.warning("advisor workbook saves not acknowledged: %s", str(exc)[:300])
     return out
 
 

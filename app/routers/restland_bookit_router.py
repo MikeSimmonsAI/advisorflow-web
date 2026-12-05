@@ -733,3 +733,70 @@ def get_settings(response: Response, db: Session = Depends(get_db), user: User =
     _mgr(w)
     c = core.cfg(prog)
     return {"live_for_team": bool(c.get("live")), "campaigns": c.get("campaigns") or {}}
+
+
+# ── BookIT 2.0: which private Google Sheets workbook belongs to whom (owner only) ──
+
+class AdvisorBooksIn(BaseModel):
+    on: bool = False
+    books: Dict[str, Dict[str, str]] = {}
+
+
+def _owner_only(user: User) -> None:
+    from app.services.capabilities import is_god
+    if not is_god(user):
+        raise HTTPException(status_code=403, detail="Owner only.")
+
+
+def _books_view(prog) -> Dict[str, Any]:
+    cfg = RS._cfg(prog)
+    return {"on": bool(cfg.get("advisor_books_on")), "books": cfg.get("advisor_books") or {},
+            "requests_remembered": len(cfg.get("advisor_books_done") or [])}
+
+
+@router.get("/advisor-books")
+def advisor_books_get(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    _owner_only(user)
+    return _books_view(_program(db, user))
+
+
+@router.post("/advisor-books")
+def advisor_books_set(body: AdvisorBooksIn, response: Response, db: Session = Depends(get_db),
+                      user: User = Depends(require_tenant_user)):
+    """Owner only. Maps each private BookIT workbook to ONE advisor name (the
+    name the board assigns work to) and the Google account that may save in
+    it. The workbook must already be shared with the sync account. Changes
+    nothing else; the board's next pass (about two minutes) fills it in."""
+    import re as _re
+    from app.routers.audit_log_router import log_action
+    _nostore(response)
+    _owner_only(user)
+    prog = _program(db, user)
+    clean: Dict[str, Dict[str, str]] = {}
+    seen = set()
+    for name, b in (body.books or {}).items():
+        name = " ".join(str(name).split())
+        bid = str((b or {}).get("id") or "").strip()
+        email = str((b or {}).get("email") or "").strip().lower()
+        role = str((b or {}).get("role") or "advisor").strip().lower()
+        if not name or len(name) > 60:
+            raise HTTPException(status_code=422, detail="Each workbook needs the advisor's name.")
+        if not _re.fullmatch(r"[A-Za-z0-9_-]{25,80}", bid):
+            raise HTTPException(status_code=422, detail="%s: that isn't a Google Sheets id." % name)
+        if not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", email):
+            raise HTTPException(status_code=422, detail="%s: a Google account email is required." % name)
+        if role not in ("advisor", "owner", "supervisor"):
+            raise HTTPException(status_code=422, detail="%s: role is advisor, supervisor or owner." % name)
+        if bid in seen or bid == RS.sheet_id(prog):
+            raise HTTPException(status_code=422, detail="%s: each advisor needs their own workbook." % name)
+        seen.add(bid)
+        clean[name] = {"id": bid, "email": email, "role": role}
+    cfg = RS._cfg(prog)
+    before = {"on": bool(cfg.get("advisor_books_on")), "books": cfg.get("advisor_books") or {}}
+    cfg["advisor_books_on"], cfg["advisor_books"] = bool(body.on), clean
+    RS._save_cfg(prog, cfg)
+    log_action(db, prog.organization_id, user.id, action="bookit.advisor_books", target_type="outreach_program",
+               target_id=prog.id, before=before, after={"on": bool(body.on), "books": clean}, commit=False)
+    db.commit()
+    return _books_view(prog)
