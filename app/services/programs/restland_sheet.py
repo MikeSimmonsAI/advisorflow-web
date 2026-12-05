@@ -1011,6 +1011,15 @@ def _save_cfg(prog, cfg: Dict[str, Any]) -> None:
     prog.booking_policy_json = json.dumps(pol)
 
 
+def _bookit_flag(db, org: str, kind: str, row_id: str, title: str, body: str) -> None:
+    """A management notice in BookIT (one per appointment and kind)."""
+    try:
+        from app.services.bookit.core import MANAGEMENT, notify
+        notify(db, org, MANAGEMENT, kind, title, body=body, ref_type="appointment", ref_id=row_id)
+    except Exception:  # a notice must never stop the board
+        log.warning("bookit flag failed for %s", row_id)
+
+
 def _pause_alert(db, prog, name: str, since: datetime, now: datetime) -> None:
     from app.services.programs import alert_ledger as L
     when = since.strftime("%b %-d")
@@ -1924,7 +1933,8 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
             if any((old.get(k) or "") != (vals.get(k) or "") for k in KEYS[tab]):
                 if _apply(db, prog, tab, rid, rec.lead_id, old, vals, now, results=booking_results):
                     out["changes"] += 1
-                rec.staff_json = json.dumps(vals)
+                # keep what only the server records (case owner, handoff history - Dec 5)
+                rec.staff_json = json.dumps(dict({k: v for k, v in old.items() if k not in KEYS[tab]}, **vals))
                 rec.staff_changed_at = now
                 stamped.append((tab, cur["row"]))
                 if vals.get("assigned") != rec.assigned_to:
@@ -2067,12 +2077,33 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
             if _in_window(row) and a0 in load[APPOINTMENTS]:
                 load[APPOINTMENTS][a0] += 1
 
-    def _pick(t: str) -> Optional[str]:
+    def _row_when(row) -> Optional[datetime]:
+        """The appointment's Central wall-clock time from its sheet row."""
+        if not isinstance(row[2], (int, float)):
+            return None
+        d, mins, _ = _when(row)
+        return datetime(1899, 12, 30) + timedelta(days=int(d), minutes=mins)
+
+    def _free(name: str, row) -> bool:
+        """Availability (Dec 5): skip anyone who set themselves off, outside
+        hours, not accepting, or not taking this kind of visit. Someone who
+        hasn't set availability yet stays in (flagged in BookIT)."""
+        when = _row_when(row)
+        if when is None:
+            return True
+        from app.services.bookit import availability as AV
+        return AV.check(prog, name, when, visit=str(row[8] or "")) [0] is not False
+
+    def _pick(t: str, row=None) -> Optional[str]:
         if not rotation:
             return None
         last = cfg.get(turn_key[t]) or cfg.get("rr_last")
         start = (rotation.index(last) + 1) if last in rotation else 0
         order = rotation[start:] + rotation[:start]
+        if t == APPOINTMENTS and row is not None:
+            order = [n for n in order if _free(n, row)]
+            if not order:
+                return None
         return min(order, key=lambda n: load[t][n])
     for tab in (APPOINTMENTS, FOLLOW_UPS):
         first_staff = len(COLUMNS[tab]) + 1
@@ -2105,9 +2136,19 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
                     owner = owner or appt_owner_by_lead.get(lid)
             if owner:
                 name = owner
+                if tab == APPOINTMENTS and not _free(owner, row):
+                    # the family's advisor is off then: keep the relationship, and
+                    # ask a person to choose coverage (never silently move it)
+                    _bookit_flag(db, org, "owner_unavailable", rid,
+                                 "%s is off for an appointment with their family" % owner,
+                                 "Open it in BookIT and hand it off for that day, or reschedule it.")
             else:
-                name = _pick(tab)
+                name = _pick(tab, row)
                 if name is None:
+                    if tab == APPOINTMENTS and rotation:
+                        _bookit_flag(db, org, "nobody_available", rid, "No advisor is available for a new appointment",
+                                     "Everyone in the rotation is off or doesn't take that kind of visit. Assign it "
+                                     "by hand in BookIT.")
                     continue
             writes.append({"range": _rng(tab, "%s%d" % (column(first_staff), cur["row"])), "values": [[name]]})
             cur["assigned"] = name

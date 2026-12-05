@@ -395,10 +395,12 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
         {a.phone && <a className="bk-btn" href={'sms:' + a.phone}><Icon name="text" />Text</a>}
         {a.email && <a className="bk-btn" href={'mailto:' + a.email}><Icon name="mail" />Email</a>}
         {/^(Booked|Confirmed)/.test(a.status || '') && !a.outcome && <>
+          <button className="bk-btn" onClick={() => setMode('handoff')}>Hand off</button>
           <button className="bk-btn" onClick={() => setMode('move')}>Reschedule</button>
           <button className="bk-btn" onClick={() => setMode('cancel')}>Cancel</button></>}
         <button className="bk-btn" onClick={() => setMode('sale')}><Icon name="dollar" />Record sale</button>
         <button className="bk-btn pri" onClick={() => setMode('close')}><Icon name="check" />{d.disposition?.closed_at ? 'View ticket' : 'Close ticket'}</button></>}>
+      {mode === 'handoff' && <Handoff id={id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'move' && <MoveAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'cancel' && <CancelAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'close' && <CloseTicket d={d} onDone={() => { reload(); refresh(); setMode('view') }} onSale={() => setMode('sale')} />}
@@ -408,7 +410,8 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
           <dl className="bk-kv">
             <dt>Visit type</dt><dd><VisitTag v={a.visit} />{a.visit_detail ? ' ' + a.visit_detail : ''}{a.visit === 'unknown' && a.how ? ' (recorded as “' + a.how + '”)' : ''}</dd>
             <dt>Status</dt><dd><Pill>{a.outcome || a.status}</Pill></dd>
-            <dt>Assigned to</dt><dd>{d.assigned || '—'}</dd>
+            <dt>Appointment host</dt><dd>{d.assigned || '—'}</dd>
+            {d.case_owner && d.case_owner !== d.assigned && <><dt>Family's advisor</dt><dd>{d.case_owner} <span className="faint">(covering for this visit only)</span></dd></>}
             <dt>Phone</dt><dd>{a.phone || '—'}</dd><dt>Email</dt><dd>{a.email || '—'}</dd>
             {a.home_address && <><dt>{a.visit === 'offsite' ? 'Visit address' : 'Home address'}</dt><dd>{a.home_address}</dd></>}
             {a.link && <><dt>Call link</dt><dd>{a.link}</dd></>}
@@ -1440,6 +1443,106 @@ function ApprovalQueue() {
     {sel && <Panel title={usd(sel.net_cents, { cents: true })} sub={sel.closing_advisor} onClose={() => setOpen(null)}>
       <Approval s={sel} onSaved={() => { setOpen(null); api.get(R + '/sales?status=closed').then(setD).catch(() => {}); refresh() }} /></Panel>}
   </section>)
+}
+
+
+// Hand off an appointment (Dec 5 add-on): to an available colleague, either
+// this visit only (the family stays with its advisor) or the whole family.
+function Handoff({ id, onDone, onCancel }) {
+  const { say } = useBk()
+  const [d] = useData(R + '/appointments/' + encodeURIComponent(id) + '/handoff', [id])
+  const [v, setV] = useState({ to: '', scope: '', reason: '' })
+  const [busy, setBusy] = useState(false)
+  if (!d) return <Skeleton rows={4} />
+  const a = d.appointment || {}
+  const pick = (d.candidates || []).find(c => c.advisor === v.to)
+  const go = async () => {
+    setBusy(true)
+    const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(id) + '/reassign',
+      { data: { ...v, expected_owner: d.host || '', override_unconfigured: !!(pick && !pick.configured) } }), say)
+    setBusy(false)
+    if (r && r.ok) { say('Handed off to ' + r.host + (v.scope === 'case' ? ' with the whole family.' : ' for this visit.')); onDone() }
+  }
+  return (
+    <div className="bk-card"><h2>Hand off this appointment</h2>
+      <dl className="bk-kv"><dt>Now with</dt><dd>{d.host || 'Nobody'}</dd><dt>Family's advisor</dt><dd>{d.case_owner || '—'}</dd>
+        <dt>When</dt><dd>{fmtDate(a.date)} · {fmtTime(a.time)} CT · {(VISIT[a.visit] || VISIT.unknown)[0]}</dd></dl>
+      {!d.can_hand_off ? <p className="faint">Only the advisor on this appointment or management can hand it off.</p> : <>
+        <div className="bk-field gold"><label>Hand it to</label><select value={v.to} onChange={e => setV({ ...v, to: e.target.value })}><option value="" />
+          {(d.candidates || []).map(c => <option key={c.advisor} value={c.advisor} disabled={!c.eligible}>{c.advisor} · {c.eligible ? (c.configured ? 'available' : 'availability not set') : c.why}</option>)}</select></div>
+        {pick && !pick.configured && <p className="faint">{pick.advisor} hasn't set their availability, so BookIT can't confirm they're free. Only management can hand it to them.</p>}
+        <div className="bk-field gold"><label>What moves?</label>
+          <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'appointment'} onChange={() => setV({ ...v, scope: 'appointment' })} /> This appointment only. The family stays with {d.case_owner || 'their advisor'}.</span></label>
+          <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'case'} onChange={() => setV({ ...v, scope: 'case' })} /> The whole family: this visit, their open follow-ups, upcoming visits, Six Block names and opportunities.</span></label></div>
+        <div className="bk-field gold"><label>Reason (team only, never sent to the family)</label><input value={v.reason} onChange={e => setV({ ...v, reason: e.target.value })} /></div>
+        {v.to && v.scope && <p className="faint">After this, {v.to} hosts the visit{v.scope === 'appointment' ? ' and ' + (d.case_owner || 'the current advisor') + ' keeps the family' : ' and owns the family'}. Both get a notice in BookIT. The family isn't messaged about the change yet.</p>}
+      </>}
+      {d.history?.length > 0 && <><h3 className="muted" style={{ margin: '10px 0 4px' }}>Handoff history</h3>
+        {d.history.map((h, i) => <div key={i} className="faint">{fmtStamp(h.at)} · {h.from || 'unassigned'} → {h.to} · {h.scope === 'case' ? 'whole family' : 'visit only'} · {h.reason} · by {h.by}</div>)}</>}
+      <div className="bk-actions" style={{ marginTop: 10 }}><button className="bk-btn" onClick={onCancel}>Back</button>
+        {d.can_hand_off && <button className="bk-btn pri" disabled={busy || !v.to || !v.scope || !v.reason.trim()} onClick={go}>{busy ? 'Handing off…' : 'Hand off'}</button>}</div>
+    </div>
+  )
+}
+
+// My Availability (Dec 5 add-on). Management picks the advisor.
+const DAY_LABEL = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
+export function Availability() {
+  const { me, say } = useBk()
+  const [who, setWho] = useState('')
+  const name = who || (me.me.manager ? '' : me.me.name)
+  const [ov] = useData(me.me.manager ? R + '/availability/overview' : null)
+  const [d, , setD] = useData(name ? R + '/availability?advisor=' + encodeURIComponent(name) : null, [name])
+  const [wk, setWk] = useState(null)
+  const [off, setOff] = useState({ from: '', to: '', start: '', end: '', reason: '' })
+  useEffect(() => {
+    if (!d) return
+    const a = d.availability || {}
+    setWk({ accepting: a.accepting ?? true, types: a.types || Object.keys(d.types),
+      weekly: Object.fromEntries(d.days.map(k => [k, ((a.weekly || {})[k] || [])[0] || null])) })
+  }, [d])
+  const put = async (data, ok) => { const r = await send(() => api.put(R + '/availability', { data: { advisor: name, ...data } }), say, ok)
+    if (r) { setD({ ...d, availability: r.availability, affected: r.affected, not_configured: false }) }
+    return r }
+  const picker = me.me.manager && <Toolbar><select value={who} onChange={e => { setWho(e.target.value); setWk(null) }} aria-label="Advisor"><option value="">Pick an advisor</option>{(me.team || []).map(n => <option key={n}>{n}</option>)}</select></Toolbar>
+  const overview = ov && <div className="bk-card"><h2>Team availability</h2><div className="bk-scroll"><table className="bk-compact"><thead><tr><th>Advisor</th><th>Status</th><th>Visit types</th><th>Bookings in time off</th></tr></thead>
+    <tbody>{ov.advisors.map(r => <tr key={r.advisor} className="click" onClick={() => { setWho(r.advisor); setWk(null) }}><td><b>{r.advisor}</b></td><td>{r.configured ? r.status : <Pill>{r.status}</Pill>}</td>
+      <td>{(r.types || []).join(', ') || '—'}</td><td>{r.conflicts.length ? <Pill>{r.conflicts.length + ' to resolve'}</Pill> : '—'}</td></tr>)}</tbody></table></div></div>
+  if (!name) return <>{picker}{overview || <div className="bk-card"><Skeleton rows={4} /></div>}</>
+  if (!d || !wk) return <>{picker}<div className="bk-card"><Skeleton rows={6} /></div></>
+  const a = d.availability || {}
+  const saveWeek = () => put({ accepting: wk.accepting, types: wk.types,
+    weekly: Object.fromEntries(Object.entries(wk.weekly).map(([k, b]) => [k, b ? [b] : []])) }, 'Availability saved.')
+  return (
+    <div>
+      {picker}
+      {d.not_configured && <div className="bk-chip warn" style={{ marginBottom: 10 }}>Availability not configured. Until it's set, BookIT can't confirm {name} is free.</div>}
+      <div className="bk-card"><h2>{name}<small>Central time</small></h2>
+        <label className="bk-line flat"><span><input type="checkbox" checked={wk.accepting} onChange={e => setWk({ ...wk, accepting: e.target.checked })} /> Accepting new appointments</span></label>
+        <div className="bk-field gold"><label>Visit types</label><div className="bk-actions">{Object.entries(d.types).map(([k, l]) =>
+          <label key={k} className="bk-line flat"><span><input type="checkbox" checked={wk.types.includes(k)} onChange={e => setWk({ ...wk, types: e.target.checked ? [...wk.types, k] : wk.types.filter(x => x !== k) })} /> {l}</span></label>)}</div></div>
+        <div className="bk-grid g2">{d.days.map(k => { const b = wk.weekly[k]
+          return <div key={k} className="bk-field"><label><input type="checkbox" checked={!!b} onChange={e => setWk({ ...wk, weekly: { ...wk.weekly, [k]: e.target.checked ? ['09:00', '17:00'] : null } })} /> {DAY_LABEL[k]}</label>
+            {b && <div className="bk-actions"><input type="time" value={b[0]} onChange={e => setWk({ ...wk, weekly: { ...wk.weekly, [k]: [e.target.value, b[1]] } })} />
+              <span>to</span><input type="time" value={b[1]} onChange={e => setWk({ ...wk, weekly: { ...wk.weekly, [k]: [b[0], e.target.value] } })} /></div>}</div> })}</div>
+        <button className="bk-btn pri" onClick={saveWeek}>Save hours</button></div>
+      <div className="bk-card"><h2>Days off and blocks</h2>
+        <div className="bk-grid g2">
+          <div className="bk-field gold"><label>From</label><input type="date" value={off.from} onChange={e => setOff({ ...off, from: e.target.value })} /></div>
+          <div className="bk-field gold"><label>To</label><input type="date" value={off.to} onChange={e => setOff({ ...off, to: e.target.value })} /></div>
+          <div className="bk-field"><label>Start time (part of a day only)</label><input type="time" value={off.start} onChange={e => setOff({ ...off, start: e.target.value })} /></div>
+          <div className="bk-field"><label>End time</label><input type="time" value={off.end} onChange={e => setOff({ ...off, end: e.target.value })} /></div>
+          <div className="bk-field"><label>Reason (team only)</label><input value={off.reason} onChange={e => setOff({ ...off, reason: e.target.value })} placeholder="Vacation, appointment, training…" /></div></div>
+        <button className="bk-btn pri" disabled={!off.from} onClick={async () => { if (await put({ add_off: { ...off, to: off.to || off.from, start: off.start || null, end: off.end || null } }, 'Time off saved.')) setOff({ from: '', to: '', start: '', end: '', reason: '' }) }}>Add time off</button>
+        {(a.off || []).length > 0 && <div style={{ marginTop: 10 }}>{a.off.map(o => <div key={o.id} className="bk-line flat"><span>{fmtDate(o.from)}{o.to !== o.from ? ' – ' + fmtDate(o.to) : ''}{o.start ? ' · ' + fmtTime(o.start) + '–' + fmtTime(o.end) : ' · all day'}{o.reason ? ' · ' + o.reason : ''}</span>
+          <button className="bk-btn ghost" onClick={() => put({ remove_off: o.id }, 'Removed.')}>Remove</button></div>)}</div>}
+      </div>
+      {d.affected?.length > 0 && <div className="bk-card"><h2>Booked during time off<small>{d.affected.length}</small></h2>
+        <p className="faint">Nothing was moved. Open each one and hand it off or reschedule it.</p>
+        {d.affected.map(x => <div key={x.id} className="bk-line flat"><span><b>{x.family}</b> · {fmtDate(x.date)} · {fmtTime(x.time)} CT · {x.why}</span></div>)}</div>}
+      {overview}
+    </div>
+  )
 }
 
 // ── Performance ─────────────────────────────────────────────────────────────

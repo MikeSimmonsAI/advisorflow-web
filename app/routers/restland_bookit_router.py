@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.deps import get_db, require_tenant_user
 from app.models.models import User
 from app.routers.program_router import _program, _sees_program
-from app.services.bookit import alerts, assessment, core, insights, network, sales, workflow
+from app.services.bookit import alerts, assessment, availability, core, insights, network, sales, workflow
 from app.services.programs import restland_sheet as RS
 from app.services.programs import team_board as TB
 
@@ -160,7 +160,11 @@ def appointment_detail(row_id: str, response: Response, db: Session = Depends(ge
     d = db.query(BookitDisposition).filter_by(organization_id=org, appointment_id=row_id).first()
     p = db.query(BookitPaperwork).filter_by(organization_id=org, lead_id=b.lead_id).first()
     ss = db.query(BookitSale).filter(BookitSale.organization_id == org, BookitSale.appointment_id == row_id).all()
-    return {"appointment": row, "lead_id": b.lead_id, "assigned": owner,
+    import json as _json
+    from app.models.program_models import HandoffSheetRow as _R
+    _rec = db.query(_R).filter(_R.organization_id == org, _R.row_id == row_id).first()
+    _case = (_json.loads(_rec.staff_json or "{}").get("case_owner") if _rec else None) or owner
+    return {"appointment": row, "lead_id": b.lead_id, "assigned": owner, "case_owner": _case,
             "disposition": workflow.disposition_dict(d), "paperwork": workflow.paperwork_dict(p),
             "sales": [sales.to_dict(s, db.query(BookitSaleLine).filter_by(sale_id=s.id).all()) for s in ss],
             "attribution": workflow.attribution(db, prog, b.lead_id, row_id),
@@ -1005,3 +1009,69 @@ def get_goals(response: Response, db: Session = Depends(get_db), user: User = De
 def put_goals(body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
     prog, w = _ctx(db, user)
     return _run(db, assessment.set_goals, db, prog, w, body.data)
+
+
+# ── availability and handoffs (Dec 5 add-on) ───────────────────────────────
+
+@router.get("/availability")
+def get_availability(response: Response, advisor: Optional[str] = None, db: Session = Depends(get_db),
+                     user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    name = advisor or w.name
+    if not name or not w.sees(name):
+        raise HTTPException(status_code=404, detail="Not found.")
+    return {"advisor": name, "availability": availability.of(prog, name), "types": availability.TYPE_LABELS,
+            "days": list(availability.DAYS), "not_configured": availability.of(prog, name) is None,
+            "affected": availability.affected(db, prog, name)}
+
+
+@router.put("/availability")
+def put_availability(body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Body.data: advisor (management only), accepting, types[], weekly{mon:[[start,end]]}, overrides{date:[...]},
+    add_off{from,to,start,end,reason,kind}, remove_off (id). Never moves a booking; returns the ones affected."""
+    prog, w = _ctx(db, user)
+    name = body.data.get("advisor") or w.name
+    if not name:
+        raise HTTPException(status_code=400, detail="Pick the advisor.")
+    return _run(db, availability.save, db, prog, w, name, body.data)
+
+
+@router.get("/availability/overview")
+def availability_overview(response: Response, db: Session = Depends(get_db),
+                          user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    if not (w.manager or w.supervisor):
+        raise HTTPException(status_code=403, detail="Management only.")
+    rows = availability.overview(db, prog)
+    if w.supervisor:
+        rows = [r for r in rows if r["advisor"] in w.team]
+    return {"advisors": rows}
+
+
+@router.get("/appointments/{row_id}/handoff")
+def handoff_options(row_id: str, response: Response, db: Session = Depends(get_db),
+                    user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    import json as _json
+    from app.models.program_models import HandoffSheetRow as R
+    prog, w = _ctx(db, user)
+    try:
+        b, owner = workflow.appointment(db, prog, w, row_id)
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    appt = next((a for a in TB.work(db, prog, person=None)["appointments"] if a["id"] == row_id), None) or {}
+    rec = db.query(R).filter(R.organization_id == prog.organization_id, R.row_id == row_id).first()
+    vals = _json.loads(rec.staff_json or "{}") if rec else {}
+    return {"host": owner, "case_owner": vals.get("case_owner") or owner, "history": vals.get("handoffs") or [],
+            "appointment": {k: appt.get(k) for k in ("family", "date", "time", "visit", "how", "status")},
+            "candidates": availability.candidates(db, prog, appt) if appt else [],
+            "can_hand_off": w.manager or owner == w.name}
+
+
+@router.post("/appointments/{row_id}/reassign")
+def reassign(row_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Body.data: to, scope (appointment | case), reason, expected_owner, override_unconfigured (management)."""
+    prog, w = _ctx(db, user)
+    return _run(db, availability.reassign, db, prog, w, row_id, body.data)
