@@ -305,3 +305,28 @@ def advisor_status(
         last_cadence_run=_get_last_cadence_run(db, current_user),
         integrations=[twilio, google, microsoft, ai],
     )
+
+
+# ── a screen that failed to draw tells the server why (Dec 5) ──────────────
+#
+# PageBoundary shows the person a calm card and keeps the details out of the
+# page. Those details used to go only to the browser console, which nobody can
+# read on a customer's machine - so "This screen could not be displayed" on
+# every non-owner login could not be diagnosed. The boundary now posts the
+# error here; it is logged (trimmed) and nothing else happens.
+
+class ClientError(BaseModel):
+    message: str = ""
+    stack: str = ""
+    component: str = ""
+    path: str = ""
+
+
+@router.post("/client-errors", status_code=204)
+def client_error(body: ClientError, user: User = Depends(get_current_user)):
+    import logging
+    logging.getLogger("client.errors").warning(
+        "SCREEN FAILED user=%s role=%s path=%s message=%s stack=%s component=%s",
+        getattr(user, "id", None), getattr(user, "role", None), body.path[:200], body.message[:500],
+        body.stack[:2500].replace("\n", " | "), body.component[:1500].replace("\n", " | "))
+    return None
