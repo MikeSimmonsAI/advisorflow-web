@@ -41,3 +41,21 @@ def test_add_supervisor_makes_a_manager_login_and_profile(db_session, sample_org
 def test_bad_code_refused(db_session, sample_org, sample_advisor):
     with pytest.raises(BookitError):
         L.add_supervisor(db_session, _prog(sample_org.id), sample_advisor, "BOSS", "A B", "a@b.com", None, "x", False)
+
+
+def test_a_supervisor_login_is_fenced_to_bookit(db_session, sample_org, sample_advisor, monkeypatch):
+    """Owner, Dec 5: a supervisor saw the back end. Their workspace is BookIT-only:
+    they land on BookIT and the server refuses every other workspace screen."""
+    from app.services import workspace_access as WA
+    from app.services.programs import identity
+    monkeypatch.setattr(L, "_email", lambda user, url, base: True)
+    prog = _prog(sample_org.id)
+    pol = json.loads(prog.booking_policy_json)
+    pol["bookit"] = {"live": True}
+    prog.booking_policy_json = json.dumps(pol)
+    L.add_supervisor(db_session, prog, sample_advisor, "SUP-009", "Sup Nine", "sup9@example.com", None, "x", False)
+    db_session.commit()
+    monkeypatch.setattr(identity, "program_for_org", lambda db, org: prog if org == sample_org.id else None)
+    from app.models.models import User
+    u = db_session.query(User).filter_by(email="sup9@example.com").one()
+    assert WA.bookit_only_orgs(db_session, u) == {sample_org.id}
