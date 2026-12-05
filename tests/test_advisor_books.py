@@ -200,3 +200,68 @@ def test_a_good_booking_says_booked(monkeypatch):
                                                  "appt_how": "At Restland"})
     out, res, _, _ = _run([ok], monkeypatch, booking_results={"F1": "Booked Tue Dec 8 2:30 PM"})
     assert res["'Requests'!H2:J2"][0] == "Accepted" and "Booked Tue Dec 8" in res["'Requests'!H2:J2"][1]
+
+
+# ── the owner's TEST workbook: synthetic family, straight to the database (Dec 5) ──
+
+def test_test_workbook_end_to_end_on_the_database(db_session, sample_org, sample_advisor, monkeypatch):
+    """Create the synthetic family -> it is written to the test workbook only ->
+    a closeout saved there changes the database record -> clear removes it all."""
+    from app.models.models import BookingLink, Lead
+    from app.models.program_models import HandoffSheetRow
+    db = db_session
+    pol = {"handoff_sheet": {"advisor_books_on": True, "advisor_books": {
+        "BookIT Test (Mike)": {"id": "BOOK-T", "email": "simmonsmj242@gmail.com", "role": "owner", "test": True},
+        "Kitty Arnold": {"id": "BOOK-K", "email": "kitty.arnold@nsmg.com"}}}}
+    prog = SimpleNamespace(id="p1", organization_id=sample_org.id, booking_user_id=sample_advisor.id,
+                           booking_policy_json=json.dumps(pol))
+    monkeypatch.setattr(AB, "open_times", lambda db, prog: [])
+    made = AB.test_family(db, prog, "create", now=NOW)
+    assert AB.test_family(db, prog, "create", now=NOW)["existing"] is True          # never a second family
+    lead = db.query(Lead).filter_by(id=made["lead_id"]).one()
+    assert lead.is_test and not lead.phone and not lead.email                      # nothing can be sent
+    assert made["appointment_time"] == "2026-12-03T20:00:00"                       # yesterday, outside booking hours
+    # the team's board never shows it
+    assert all(str(r[0]) != made["appointment_id"] for r in RS.appointment_rows(db, sample_org.id))
+    # TEST A: written to the test workbook, and only there
+    client = _Client({"BOOK-T": [list(AB.REQ_HEAD)], "BOOK-K": [list(AB.REQ_HEAD)]})
+    AB.write_books(db, prog, client, {RS.APPOINTMENTS: [], RS.FOLLOW_UPS: []},
+                   {RS.APPOINTMENTS: {}, RS.FOLLOW_UPS: {}}, {}, NOW)
+    flat = lambda bid: json.dumps([w["values"] for w in client.writes.get(bid, [])])
+    assert made["appointment_id"] in flat("BOOK-T") and made["follow_up_id"] in flat("BOOK-T")
+    assert made["appointment_id"] not in flat("BOOK-K")
+    # TEST B: a closeout saved in the workbook changes the database record
+    client.sheets["BOOK-T"] = [list(AB.REQ_HEAD), _req("T1-aaaaaaaa", "appointment", made["appointment_id"],
+                                                        {"outcome": "No-Show", "notes": "test closeout"},
+                                                        by="simmonsmj242@gmail.com")]
+    out = AB.requests_in(db, prog, client, {RS.APPOINTMENTS: {}, RS.FOLLOW_UPS: {}}, {}, NOW)
+    assert out["copy"] == [] and len(out["acks"]) == 1                             # nothing goes to the board
+    db.commit()
+    AB.acknowledge(db, prog, client, out["acks"], {}, NOW)
+    rec = db.query(HandoffSheetRow).filter_by(row_id=made["appointment_id"]).one()
+    assert rec.assigned_to == "BookIT Test (Mike)" and json.loads(rec.staff_json)["outcome"] == "No-Show"
+    assert db.query(BookingLink).filter_by(id=made["appointment_id"]).one().status == "no_show"   # the real record
+    res = {w["range"]: w["values"][0] for w in client.writes["BOOK-T"] if w["range"].startswith("'Requests'")}
+    assert res["'Requests'!H2:J2"][0] == "Accepted"
+    # TEST J: Kitty's workbook can't touch the test family
+    client.sheets["BOOK-K"] = [list(AB.REQ_HEAD), _req("K1-aaaaaaaa", "appointment", made["appointment_id"],
+                                                        {"outcome": "Showed", "sold": "No"})]
+    out = AB.requests_in(db, prog, client, {RS.APPOINTMENTS: {}, RS.FOLLOW_UPS: {}}, {}, NOW)
+    kres = {w["range"]: w["values"][0] for w in client.writes["BOOK-K"]}
+    assert kres["'Requests'!H2:J2"][0] == "Rejected" and out["acks"] == []
+    # a closeout before the visit's time is refused, not falsely Accepted
+    bl = db.query(BookingLink).filter_by(id=made["appointment_id"]).one()
+    bl.status, bl.booked_time = "booked", datetime(2026, 12, 9, 20, 0)
+    db.commit()
+    client.sheets["BOOK-T"] = [list(AB.REQ_HEAD), _req("T2-aaaaaaaa", "appointment", made["appointment_id"],
+                                                        {"outcome": "Showed", "sold": "No"},
+                                                        by="simmonsmj242@gmail.com")]
+    client.writes["BOOK-T"] = []
+    out = AB.requests_in(db, prog, client, {RS.APPOINTMENTS: {}, RS.FOLLOW_UPS: {}}, {}, NOW)
+    tres = {w["range"]: w["values"][0] for w in client.writes["BOOK-T"]}
+    assert out["acks"] == [] and "hasn't happened yet" in tres["'Requests'!H2:J2"][1]
+    # cleanup
+    gone = AB.test_family(db, prog, "clear")
+    db.commit()
+    assert gone["families"] == 1 and db.query(BookingLink).filter_by(lead_id=made["lead_id"]).count() == 0
+    assert db.query(HandoffSheetRow).filter_by(row_id=made["appointment_id"]).count() == 0
