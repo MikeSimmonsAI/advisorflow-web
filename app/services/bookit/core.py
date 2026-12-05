@@ -187,6 +187,21 @@ def is_view_only(db: Session, user) -> bool:
     return False
 
 
+def supervisor_code(db: Session, user) -> Optional[str]:
+    """The login's supervisor code in any BookIT program it belongs to, or
+    None. Used only to let a supervisor through to production approval."""
+    from app.models.program_models import OutreachProgram as P
+    from app.models.sales_models import Membership
+    orgs = {o for (o,) in db.query(Membership.scope_id).filter(Membership.user_id == user.id,
+                                                                 Membership.is_active.is_(True)).all()}
+    for org in orgs:
+        prog = db.query(P).filter(P.organization_id == org).first()
+        hit = supervisor_of(prog, user) if prog is not None else None
+        if hit:
+            return hit[0]
+    return None
+
+
 def team_names(db: Session, org: str, active_only: bool = False):
     from app.models.program_models import ProgramTeamMember as M
     q = db.query(M.name).filter(M.organization_id == org, M.name != "Test Advisor")

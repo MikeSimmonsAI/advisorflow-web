@@ -78,6 +78,10 @@ class BookitSale(Base):
     currency = Column(String, nullable=False, default="USD")
     status = Column(String, nullable=False, default="closed")
     amount_missing = Column(Boolean, nullable=False, default=False)  # legacy "Sold? Yes" with no amount
+    approval_status = Column(String, nullable=True)            # pending | approved | rejected | correction_requested
+    approved_by = Column(String, nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    approval_note = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
     created_by = Column(String, nullable=True)
     updated_by = Column(String, nullable=True)
@@ -306,3 +310,81 @@ class BookitCategory(Base):
     name = Column(String, nullable=False)
     position = Column(Integer, nullable=False, default=0)
     active = Column(Boolean, nullable=False, default=True)
+
+
+# ── Family Needs Assessment, opportunities, production approval (Dec 5) ──────
+
+ASSESS_PRODUCTS = ("vault", "memorial", "memorial_additions", "opening_closing", "paf", "travel")
+ASSESS_PRODUCT_LABELS = {"vault": "Vault", "memorial": "Memorial", "memorial_additions": "Memorial additions",
+                         "opening_closing": "Opening and Closing (O/C)", "paf": "PAF", "travel": "Travel"}
+ASSESS_STATUSES = ("already_has", "needed", "partial", "not_applicable", "declined", "unknown")
+ASSESS_STATUS_LABELS = {"already_has": "Already has", "needed": "Needed", "partial": "Partial",
+                        "not_applicable": "Not applicable", "declined": "Declined", "unknown": "Unknown"}
+PTA_ASSESS = ("completed", "pending", "declined", "not_applicable")
+OPP_STATUSES = ("identified", "follow_up_required", "appointment_scheduled", "proposal_discussed",
+                "pending_decision", "sold", "declined", "closed")
+APPROVAL_STATUSES = ("pending", "approved", "rejected", "correction_requested")
+
+
+class BookitAssessment(Base):
+    """One Family Needs Assessment per appointment. Structured columns, not
+    notes. `products_json` holds the six product rows:
+    {product: {status, quantity, value_cents, details, notes, follow_up}}.
+    Spaces available is calculated on the server (owned - occupied)."""
+    __tablename__ = "bookit_assessments"
+    __table_args__ = (UniqueConstraint("organization_id", "appointment_id", name="uq_bookit_assessment_appt"),
+                      Index("ix_bookit_assessments_lead", "organization_id", "lead_id"))
+
+    id = Column(String, primary_key=True, default=_uuid)
+    organization_id = Column(String, nullable=False)
+    appointment_id = Column(String, nullable=False)
+    lead_id = Column(String, nullable=True)
+    advisor = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="draft")          # draft | completed
+    spaces_owned = Column(Integer, nullable=True)
+    spaces_occupied = Column(Integer, nullable=True)
+    spaces_available = Column(Integer, nullable=True)                  # server: owned - occupied
+    spaces_needed = Column(Integer, nullable=True)
+    products_json = Column(Text, nullable=True)
+    pta_status = Column(String, nullable=True)                         # completed | pending | declined | not_applicable
+    pta_completed_on = Column(Date, nullable=True)
+    next_action = Column(String, nullable=True)
+    follow_up_on = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    version = Column(Integer, nullable=False, default=1)               # concurrency check
+    completed_at = Column(DateTime, nullable=True)
+    completed_by = Column(String, nullable=True)
+    created_by = Column(String, nullable=True)
+    updated_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class BookitOpportunity(Base):
+    """An outstanding family need someone could sell. Estimated value is never
+    a sale; only a BookitSale is production."""
+    __tablename__ = "bookit_opportunities"
+    __table_args__ = (UniqueConstraint("organization_id", "idempotency_key", name="uq_bookit_opp_idem"),
+                      Index("ix_bookit_opps_advisor", "organization_id", "advisor", "status"))
+
+    id = Column(String, primary_key=True, default=_uuid)
+    organization_id = Column(String, nullable=False)
+    idempotency_key = Column(String, nullable=False)                   # assessment:<id>:<category> or client key
+    lead_id = Column(String, nullable=True, index=True)
+    appointment_id = Column(String, nullable=True)
+    assessment_id = Column(String, nullable=True)
+    advisor = Column(String, nullable=True)
+    category = Column(String, nullable=False)                          # an ASSESS_PRODUCTS key or "spaces"
+    quantity = Column(Integer, nullable=True)
+    est_value_cents = Column(Integer, nullable=True)
+    identified_on = Column(Date, nullable=True)
+    priority = Column(String, nullable=False, default="normal")
+    status = Column(String, nullable=False, default="identified")
+    next_action = Column(String, nullable=True)
+    follow_up_on = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    sale_id = Column(String, nullable=True)
+    created_by = Column(String, nullable=True)
+    updated_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
