@@ -1580,6 +1580,25 @@ export function Performance({ person: fixed }) {
 
 // ── Command Center (management) ─────────────────────────────────────────────
 
+// Manager report (Dec 5 add-on): what needs a person's decision.
+function NeedsDecision() {
+  const [r] = useData(R + '/manager-report')
+  const [open, setOpen] = useState(null)
+  if (!r) return <div className="bk-card"><Skeleton rows={3} /></div>
+  const rows = (list, extra) => list.length === 0 ? <Empty>None.</Empty> : <div className="bk-scroll"><table className="bk-compact"><tbody>
+    {list.map((a, i) => <tr key={(a.id || '') + i} className={a.id ? 'click' : ''} onClick={() => a.id && setOpen(a.id)}><td><b>{a.family}</b></td><td>{fmtDate(a.date)} · {fmtTime(a.time)}</td><td>{a.assigned || a.advisor || '—'}</td><td>{extra ? extra(a) : ''}</td></tr>)}</tbody></table></div>
+  const sec = (t, n, body) => <details className="bk-card" style={{ padding: 10 }} open={n > 0}><summary style={{ cursor: 'pointer', fontWeight: 600 }}>{t} · {num(n)}</summary><div style={{ marginTop: 8 }}>{body}</div></details>
+  return (<div className="bk-card"><h2>Needs a decision</h2>
+    {sec('Outcome not recorded (2+ hours after the visit)', r.outcomes_overdue.length, rows(r.outcomes_overdue))}
+    {sec('Unassigned upcoming appointments', r.unassigned.appointments.length, <>{rows(r.unassigned.appointments)}{r.unassigned.follow_ups > 0 && <p className="faint">{r.unassigned.follow_ups} open follow-ups have nobody assigned.</p>}</>)}
+    {sec('Booked during someone’s time off', r.time_off_conflicts.length, rows(r.time_off_conflicts, a => a.why))}
+    {sec('Availability not configured', r.availability_not_configured.length, <p>{r.availability_not_configured.join(', ') || 'Everyone has set their hours.'}</p>)}
+    {sec('No-shows, last 14 days', r.no_shows.length, rows(r.no_shows, a => 'Follow-up: ' + a.follow_up))}
+    {sec('Handoffs, last 30 days', r.handoffs.length, r.handoffs.map((h, i) => <div key={i} className="faint">{fmtStamp(h.at)} · {h.from || 'unassigned'} → {h.to} · {h.why} · by {h.by}</div>))}
+    {open && <AppointmentPanel id={open} onClose={() => setOpen(null)} />}
+  </div>)
+}
+
 export function Command() {
   const { me, go } = useBk()
   const [range, setRange] = useState('this_month')
@@ -1598,6 +1617,7 @@ export function Command() {
         <select value={person} onChange={e => setPerson(e.target.value)} aria-label="Advisor"><option value="">Every advisor</option>{(me.team || []).map(n => <option key={n}>{n}</option>)}</select>
         <select value={source} onChange={e => setSource(e.target.value)} aria-label="Source"><option value="">Every source</option>
           {['evosys_appointment', 'evosys_follow_up', 'evo6_block', 'add_lead', 'independent', 'unknown'].map(s => <option key={s} value={s}>{label(s)}</option>)}</select></Toolbar>
+      <NeedsDecision />
       <section className="bk-hero money">
         <div className="faint">TOTAL EVOSYS-GENERATED CLOSED CONTRACT VALUE · {d.range.label}</div>
         <h2 className="money" style={{ fontSize: 40 }}>{usd(h.evosys_closed_value_cents)}</h2>
@@ -1752,7 +1772,26 @@ export function Settings() {
     <div className="bk-card"><h2>Campaign templates</h2>
       <p>File Review 6 Block: <b>{d.campaigns?.evo6?.approved ? 'approved' : 'not approved yet'}</b> · At-Need 6 Block: <b>{d.campaigns?.add?.approved ? 'approved' : 'not approved yet'}</b></p>
       <p className="faint">No contact is enrolled until the matching template is approved. Nothing has been sent from BookIT.</p></div>
-    <PreviewAccess /><TestLogin /><CoachSettings /></div>)
+    <FamilyMessages /><PreviewAccess /><TestLogin /><CoachSettings /></div>)
+}
+
+// Family messages (Dec 5 add-on): both switches start OFF. The preview shows
+// the exact wording families would get before anyone turns them on.
+function FamilyMessages() {
+  const { say } = useBk()
+  const [d, , setD] = useData(R + '/messaging')
+  if (!d) return <div className="bk-card"><Skeleton rows={4} /></div>
+  const put = async data => { const r = await send(() => api.put(R + '/messaging', { data }), say, 'Saved.'); if (r) setD({ ...d, ...r }) }
+  const p = d.preview
+  return (<div className="bk-card"><h2>Family messages<small>off until you approve</small></h2>
+    <label className="bk-line flat"><span><input type="checkbox" checked={d.advisor_identity} onChange={e => put({ advisor_identity: e.target.checked })} /> Families hear from <b>their own advisor</b> instead of {d.program_contact || 'the program contact'}</span></label>
+    <p className="faint">Texts still come from the shared Restland number; only the name changes. Replies go to the family's advisor in BookIT, as they do now.</p>
+    <div className="bk-kv" style={{ marginBottom: 8 }}><div className="faint">Now: {p.text_signoff_now}</div><div className="faint">With advisor names: {p.text_signoff_with_advisor}</div><div className="faint">{p.reminder_with_advisor}</div></div>
+    <label className="bk-line flat"><span><input type="checkbox" checked={d.noshow_recovery} onChange={e => put({ noshow_recovery: e.target.checked })} /> After a <b>recorded</b> no-show, send one "let's find another time" message</span></label>
+    <div className="bk-field"><label>Minutes after the scheduled end</label><input type="number" min="15" max="240" value={d.noshow_delay_minutes} onChange={e => setD({ ...d, noshow_delay_minutes: e.target.value })} onBlur={() => put({ noshow_delay_minutes: Number(d.noshow_delay_minutes) })} /></div>
+    <p className="faint">Exact wording: “{p.no_show}”</p>
+    <p className="faint">It goes only inside the normal message hours, only when an advisor recorded No-Show (never just because notes are empty), and it's cancelled if the family replies, books again, opts out, or the visit is marked as held.</p>
+  </div>)
 }
 
 function OpenToTeam({ live }) {

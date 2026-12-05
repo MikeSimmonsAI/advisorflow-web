@@ -1075,3 +1075,67 @@ def reassign(row_id: str, body: Body, db: Session = Depends(get_db), user: User 
     """Body.data: to, scope (appointment | case), reason, expected_owner, override_unconfigured (management)."""
     prog, w = _ctx(db, user)
     return _run(db, availability.reassign, db, prog, w, row_id, body.data)
+
+
+# ── family messaging switches (Dec 5 add-on) - OFF until the owner approves ──
+
+def _messaging(prog) -> Dict[str, Any]:
+    c = core.cfg(prog)
+    from app.services.programs import appointment_notifications as AN
+    return {"advisor_identity": bool(c.get("advisor_identity")), "noshow_recovery": bool(c.get("noshow_recovery")),
+            "noshow_delay_minutes": int(c.get("noshow_delay_minutes") or AN.NO_SHOW_DELAY_MINUTES)}
+
+
+@router.get("/messaging")
+def get_messaging(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """The switches and the exact wording families would get, with a real advisor's name."""
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    _mgr(w)
+    names = core.team_names(db, prog.organization_id, active_only=True)
+    ex = names[0] if names else "Your advisor"
+    base = (prog.primary_contact_name or "").strip()
+    return dict(_messaging(prog), program_contact=base, example_advisor=ex, preview={
+        "text_signoff_now": "- %s, Restland Cemetery & Funeral Home" % base,
+        "text_signoff_with_advisor": "- %s, Restland Cemetery & Funeral Home" % ex,
+        "reminder_with_advisor": "Hi Pat, a reminder that your appointment with %s is tomorrow: ..." % ex,
+        "no_show": ("Hi Pat, this is %s with Restland. We missed connecting for your appointment today. Would you "
+                    "like to choose another time? We can meet in the office, by phone, or at your home. Just reply "
+                    "here." % ex)})
+
+
+@router.put("/messaging")
+def put_messaging(body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Management: advisor_identity, noshow_recovery (bools), noshow_delay_minutes (15-240)."""
+    prog, w = _ctx(db, user)
+    _mgr(w)
+    c = core.cfg(prog)
+    for k in ("advisor_identity", "noshow_recovery"):
+        if k in body.data:
+            core.audit(db, prog.organization_id, w, "messaging", prog.id, "update", k, c.get(k), bool(body.data[k]))
+            c[k] = bool(body.data[k])
+    if "noshow_delay_minutes" in body.data:
+        try:
+            m = int(body.data["noshow_delay_minutes"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Minutes must be a number.")
+        if not 15 <= m <= 240:
+            raise HTTPException(status_code=422, detail="Pick between 15 and 240 minutes.")
+        core.audit(db, prog.organization_id, w, "messaging", prog.id, "update", "noshow_delay_minutes",
+                   c.get("noshow_delay_minutes"), m)
+        c["noshow_delay_minutes"] = m
+    core.save_cfg(db, prog, c)
+    db.commit()
+    return _messaging(prog)
+
+
+@router.get("/manager-report")
+def manager_report(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Unassigned work, availability gaps, time-off conflicts, overdue outcomes,
+    recent no-shows with their follow-up status, and handoffs (30 days)."""
+    from app.services.bookit import manager_report as MR
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    if not (w.manager or w.supervisor):
+        raise HTTPException(status_code=403, detail="Management only.")
+    return MR.build(db, prog, team=None if w.manager else w.team)
