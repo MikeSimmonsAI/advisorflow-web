@@ -1496,7 +1496,7 @@ export default function App() {
             answers "what may they see once inside". Two questions, two
             mechanisms, deliberately not merged. */}
         <Route path="/workspace/:organizationId" element={<WorkspaceRoute />} />
-        <Route path="/workspaces" element={<WorkspaceSelector />} />
+        <Route path="/workspaces" element={mustChangePassword() ? <Navigate to="/change-password" replace /> : <WorkspaceSelector />} />
         <Route path="/project-command-center" element={<ProtectedRoute bare><ProjectCommandCenter /></ProtectedRoute>} />
         {/* A God-granted preview of one deal's demo - signed in; the server re-checks the grant every open. */}
         <Route path="/previews/:grantId" element={isAuthenticated() ? <GrantedPreview /> : <Navigate to="/login" replace />} />
