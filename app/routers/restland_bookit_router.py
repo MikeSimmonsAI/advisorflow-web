@@ -859,5 +859,26 @@ def supervisors_add(body: Body, request: Request, db: Session = Depends(get_db),
     _owner_only(user)
     prog = _program(db, user)
     d = body.data or {}
+    team = d.get("team")
+    if team is not None and not isinstance(team, list):
+        raise HTTPException(status_code=422, detail="team is a list of advisor names.")
     return _run(db, logins.add_supervisor, db, prog, user, d.get("code"), d.get("name"), d.get("email"),
-                d.get("phone"), _base(request), bool(d.get("email_link")))
+                d.get("phone"), _base(request), bool(d.get("email_link")), team)
+
+
+@router.get("/team-glance")
+def team_glance(response: Response, supervisor: Optional[str] = None, db: Session = Depends(get_db),
+                user: User = Depends(require_tenant_user)):
+    """A supervisor's own team at a glance (today, upcoming, missed). A
+    manager may look at any supervisor's glance with ?supervisor=SUP-001."""
+    from app.services.bookit import team_glance as G
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    if w.supervisor:
+        return {"supervisor": w.supervisor, "name": w.name, **G.glance(db, prog, w.team)}
+    _mgr(w)
+    sups = core.cfg(prog).get("supervisors") or {}
+    s = sups.get((supervisor or "").upper())
+    if s is None:
+        raise HTTPException(status_code=404, detail="No such supervisor.")
+    return {"supervisor": supervisor.upper(), "name": s.get("name"), **G.glance(db, prog, list(s.get("team") or []))}

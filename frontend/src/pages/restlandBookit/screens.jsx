@@ -1542,3 +1542,57 @@ export function Coach({ onClose }) {
     </div>
   )
 }
+
+// My Team — a supervisor's glance at their own advisors (owner, Dec 5):
+// today, upcoming and missed. Read-only; the server sends only their team.
+// A manager can look at any supervisor's team with the picker.
+function GlanceTable({ rows, cols }) {
+  if (!rows.length) return <p className="bk-line muted">Nothing here.</p>
+  return (
+    <div className="bk-scroll"><table className="bk-compact"><thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
+      <tbody>{rows.map(r => <tr key={r.id}>{cols.map(([k, l]) => <td key={k} data-l={l}>{
+        k === 'when' ? <span className="time">{fmtDate(r.date || r.follow_up_on, { weekday: 'short', month: 'short', day: 'numeric' })}{r.time ? ' · ' + fmtTime(r.time) : ''}</span>
+          : k === 'status' ? <Pill>{r.outcome || r.status}</Pill>
+          : k === 'family' ? <b>{r.family}</b>
+          : (r[k] || '—')}</td>)}</tr>)}</tbody></table></div>
+  )
+}
+
+export function TeamGlance() {
+  const { me } = useBk()
+  const [sup, setSup] = useState('')
+  const [sups] = useData(me.me.manager ? R + '/supervisors' : null)
+  const code = me.me.supervisor ? '' : (sup || (sups?.supervisors?.[0]?.code || ''))
+  const [g] = useData(me.me.supervisor ? R + '/team-glance' : (code ? R + '/team-glance?supervisor=' + encodeURIComponent(code) : null), [code])
+  const picker = me.me.manager && <Toolbar><select value={code} onChange={e => setSup(e.target.value)} aria-label="Supervisor">
+    {(sups?.supervisors || []).map(s => <option key={s.code} value={s.code}>{s.name} ({s.code})</option>)}</select></Toolbar>
+  if (!g) return <>{picker}<div className="bk-card"><Skeleton rows={6} /></div></>
+  const m = g.missed
+  const missed = m.no_shows.length + m.not_closed_out.length + m.overdue_follow_ups.length
+  const ap = [['when', 'Date · time (CT)'], ['family', 'Family'], ['advisor', 'Advisor'], ['how', 'How'], ['status', 'Status']]
+  return (
+    <div>
+      {picker}
+      <div className="bk-metrics compact">
+        <Kpi l="Today" v={num(g.today.length)} s="Appointments today" />
+        <Kpi l="Upcoming" v={num(g.upcoming.length)} s="Next 14 days" />
+        <Kpi l="Missed" v={num(missed)} s={num(m.no_shows.length) + ' no-shows · ' + num(m.not_closed_out.length) + ' not closed out'} />
+        <Kpi l="Follow-ups overdue" v={num(m.overdue_follow_ups.length)} s="Past their date or due now" />
+      </div>
+      <section className="bk-card"><h2>{g.name ? g.name + '’s team' : 'Team'}<small>{(g.team || []).map(t => t.advisor).join(', ') || 'No advisors yet'}</small></h2>
+        <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>Advisor</th><th>Today</th><th>Upcoming</th><th>No-shows</th><th>Not closed out</th><th>Follow-ups open</th><th>Overdue</th></tr></thead>
+          <tbody>{(g.team || []).map(t => <tr key={t.advisor}><td data-l="Advisor"><b>{t.advisor}</b></td><td data-l="Today">{num(t.today)}</td>
+            <td data-l="Upcoming">{num(t.upcoming)}</td><td data-l="No-shows">{num(t.no_shows)}</td><td data-l="Not closed out">{num(t.not_closed_out)}</td>
+            <td data-l="Follow-ups open">{num(t.open_follow_ups)}</td><td data-l="Overdue">{num(t.overdue_follow_ups)}</td></tr>)}</tbody></table></div></section>
+      <div className="bk-split" style={{ marginTop: 14 }}>
+        <section className="bk-card"><h2>Today<small>{num(g.today.length)}</small></h2><GlanceTable rows={g.today} cols={ap} /></section>
+        <section className="bk-card"><h2>Upcoming<small>next 14 days · {num(g.upcoming.length)}</small></h2><GlanceTable rows={g.upcoming} cols={ap} /></section>
+      </div>
+      <section className="bk-card" style={{ marginTop: 14 }}><h2>Missed<small>last 14 days</small></h2>
+        <h3 className="muted" style={{ margin: '6px 0' }}>No-shows ({num(m.no_shows.length)})</h3><GlanceTable rows={m.no_shows} cols={ap} />
+        <h3 className="muted" style={{ margin: '14px 0 6px' }}>Visits never closed out ({num(m.not_closed_out.length)})</h3><GlanceTable rows={m.not_closed_out} cols={ap} />
+        <h3 className="muted" style={{ margin: '14px 0 6px' }}>Follow-ups overdue ({num(m.overdue_follow_ups.length)})</h3>
+        <GlanceTable rows={m.overdue_follow_ups} cols={[['when', 'Follow up on'], ['family', 'Family'], ['advisor', 'Advisor'], ['why', 'Why']]} /></section>
+    </div>
+  )
+}
