@@ -392,7 +392,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
     <Panel title={a.family || 'Appointment'} sub={`${fmtDate(a.date)} · ${fmtTime(a.time)} CT · ${(VISIT[a.visit] || VISIT.unknown)[0]}`} onClose={onClose}
       foot={mode === 'view' && (me.me.view_only ? (/^(Booked|Confirmed)/.test(a.status || '') && !a.outcome && me.me.supervisor
         ? <button className="bk-btn pri" onClick={() => setMode('handoff')}>Hand off</button> : null) : <>
-        {!(me.system_contacts && !me.me.manager) && <>
+        {me.me.manager && <>
           {a.phone && <a className="bk-btn" href={'tel:' + a.phone}><Icon name="phone" />Call</a>}
           {a.phone && <a className="bk-btn" href={'sms:' + a.phone}><Icon name="text" />Text</a>}
           {a.email && <a className="bk-btn" href={'mailto:' + a.email}><Icon name="mail" />Email</a>}</>}
@@ -904,6 +904,30 @@ export function FollowUps() {
   )
 }
 
+// Owner, Dec 6 7:45 AM: the advisor writes what the family should hear; the
+// system writes the real message from it and sends it. Advisors never send.
+function FamilyNote({ f }) {
+  const { me, say, refresh } = useBk()
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const notes = f.family_notes || []
+  const give = async () => {
+    setBusy(true)
+    const r = await send(() => api.post(R + '/follow-ups/' + encodeURIComponent(f.id) + '/message', { data: { note } }), say,
+      'Given to the system. It writes the message and sends it.')
+    setBusy(false)
+    if (r) { setNote(''); refresh() }
+  }
+  return (<div className="bk-card" style={{ marginBottom: 12 }}>
+    <h3 style={{ marginTop: 0 }}>What should the family hear?</h3>
+    {!me.system_contacts ? <p className="faint">System messages are switched off.</p> : <>
+      <p className="faint">Write it in your own words: what they asked, what you want them to know, what happens next. The system writes the actual message from this and from what the family said, and sends it. You don't send anything to the family yourself.</p>
+      <div className="bk-field gold"><textarea value={note} placeholder="Example: She asked if her husband's space can be next to her mother's. Let her know we checked and it can, and offer a time to go over the paperwork." onChange={e => setNote(e.target.value)} /></div>
+      <div className="bk-actions"><button className="bk-btn pri" disabled={busy || note.trim().length < 5} onClick={give}>Give it to the system</button></div></>}
+    {notes.length > 0 && <div className="faint" style={{ marginTop: 8 }}>{notes.slice().reverse().map((n, i) => <div key={i}>{ctStamp(n.on)} CT · {n.by}: “{n.note}”</div>)}</div>}
+  </div>)
+}
+
 function FollowUpPanel({ id, onClose }) {
   const { me, say, refresh } = useBk()
   const [w] = useData(R + '/work')
@@ -942,12 +966,12 @@ function FollowUpPanel({ id, onClose }) {
   }
   return (
     <Panel title={f.family} sub={(f.why || '').split('\n')[0]} onClose={onClose}
-      foot={<>{f.phone && (!me.system_contacts || me.me.manager || /call ?back/i.test(f.why || '')) && <a className="bk-btn" href={'tel:' + f.phone}><Icon name="phone" />Call</a>}
-        {f.phone && (!me.system_contacts || me.me.manager) && <a className="bk-btn" href={'sms:' + f.phone}><Icon name="text" />Text</a>}
+      foot={<>{me.me.manager && f.phone && <a className="bk-btn" href={'tel:' + f.phone}><Icon name="phone" />Call</a>}
+        {me.me.manager && f.phone && <a className="bk-btn" href={'sms:' + f.phone}><Icon name="text" />Text</a>}
         <button className="bk-btn pri" onClick={save}>Save</button></>}>
-      {me.system_contacts && !me.me.manager && <p className="faint">The system contacts this family for you. Call only when they asked for a call back.</p>}
+      <FamilyNote f={f} />
       <div className="bk-card" style={{ marginBottom: 12 }}>
-        <dl className="bk-kv"><dt>Phone</dt><dd>{f.phone || '—'}</dd><dt>Email</dt><dd>{f.email || '—'}</dd>
+        <dl className="bk-kv">{me.me.manager && <><dt>Phone</dt><dd>{f.phone || '—'}</dd><dt>Email</dt><dd>{f.email || '—'}</dd></>}
           <dt>Why</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{f.why}</dd><dt>They said</dt><dd>{f.said}</dd>
           <dt>Urgency</dt><dd><Urgency f={f} t={today()} /></dd>
           <dt>Follow up on</dt><dd>{f.follow_up_on ? fmtDate(f.follow_up_on) : 'Now'}</dd>
@@ -1170,7 +1194,7 @@ function AddCasePanel({ c, onClose, onSaved }) {
   const network = async () => { const r = await send(() => api.post(R + '/networks', { data: { idempotency_key: key, kind: 'add', add_case_id: c.id } }), say); if (r) go('evo6?open=' + r.id) }
   return (
     <Panel title={c.deceased_name} sub={`Reported ${fmtDate(c.reported_at)} · ${label(c.priority)} priority`} onClose={onClose}
-      foot={<>{c.contact_phone && <a className="bk-btn" href={'tel:' + c.contact_phone}><Icon name="phone" />Call {c.contact_name || ''}</a>}
+      foot={<>{me.me.manager && c.contact_phone && <a className="bk-btn" href={'tel:' + c.contact_phone}><Icon name="phone" />Call {c.contact_name || ''}</a>}
         <button className="bk-btn" onClick={network}><Icon name="network" />Family network</button><button className="bk-btn pri" onClick={save}>Save</button></>}>
       <div className="bk-steps">{ADD_FLOW.map(s => <button key={s} className={v.status === s ? 'on' : ''} onClick={() => setV({ ...v, status: s })}>{label(s)}</button>)}</div>
       <div className="bk-card" style={{ marginBottom: 12 }}><dl className="bk-kv"><dt>Family contact</dt><dd>{c.contact_name} {c.contact_relationship ? `(${c.contact_relationship})` : ''}</dd>
@@ -1833,11 +1857,10 @@ function FamilyMessages() {
     <div className="bk-kv" style={{ marginBottom: 8 }}><div className="faint">Now: {p.text_signoff_now}</div><div className="faint">With advisor names: {p.text_signoff_with_advisor}</div><div className="faint">{p.reminder_with_advisor}</div></div>
     <label className="bk-line flat"><span><input type="checkbox" checked={d.noshow_recovery} onChange={e => put({ noshow_recovery: e.target.checked })} /> After a <b>recorded</b> no-show, send one "let's find another time" message</span></label>
     <div className="bk-field"><label>Minutes after the scheduled end</label><input type="number" min="15" max="240" value={d.noshow_delay_minutes} onChange={e => setD({ ...d, noshow_delay_minutes: e.target.value })} onBlur={() => put({ noshow_delay_minutes: Number(d.noshow_delay_minutes) })} /></div>
-    <p className="faint">Exact wording: “{p.no_show}”</p>
+    <p className="faint">The message is written from what the advisor recorded about that no-show: the reason, what was tried, notes and next step.</p>
     <p className="faint">It goes only inside the normal message hours, only when an advisor recorded No-Show (never just because notes are empty), and it's cancelled if the family replies, books again, opts out, or the visit is marked as held.</p>
-    <label className="bk-line flat"><span><input type="checkbox" checked={d.system_contacts} onChange={e => put({ system_contacts: e.target.checked })} /> <b>The system follows up</b> with families when their follow-up comes due (advisors don't contact families on their own)</span></label>
-    <div className="bk-field"><label>Most families a day</label><input type="number" min="1" max="200" value={d.system_contacts_cap} onChange={e => setD({ ...d, system_contacts_cap: e.target.value })} onBlur={() => put({ system_contacts_cap: Number(d.system_contacts_cap) })} /></div>
-    <p className="faint">The assistant that already answers family replies writes one message that fits each family, with real open times, by text and email, inside message hours. It never takes a family that is Do Not Contact, asked for a call back, lost someone, gave a wrong number, asked to stop, or says it's already handled; those stay with a person.</p>
+    <label className="bk-line flat"><span><input type="checkbox" checked={d.system_contacts} onChange={e => put({ system_contacts: e.target.checked })} /> <b>The system writes and sends</b> follow-up messages from what the advisor writes (advisors don't contact families directly)</span></label>
+    <p className="faint">On each follow-up the advisor writes what the family should hear. The assistant that already answers family replies writes the message from that and the family's own words, and sends it by text and email inside message hours. Do Not Contact and opted-out families are never messaged.</p>
     <h3>Google Sheet</h3>
     <div className="bk-field"><label>Stop using the Sheet on</label><input type="date" value={d.sheet_off_from || ''} onChange={e => put({ sheet_off_from: e.target.value })} /></div>
     <p className="faint">{d.sheet_off ? 'The Sheet is off. BookIT is the only place; nothing is read from or written to the Sheet.' : d.sheet_off_from ? 'Until then the Sheet and BookIT stay in sync. From that day BookIT is the only place.' : 'The Sheet and BookIT stay in sync until you pick a day.'}</p>

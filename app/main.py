@@ -2522,17 +2522,6 @@ async def _program_sla_loop():
                             _sw = _setter.sweep(db)
                             if _sw.get("sent"):
                                 out["setter_sent"] = _sw["sent"]
-                            # BookIT (Dec 6): the system takes today's due
-                            # follow-ups (only where the owner switched it on),
-                            # then the sweep below writes them.
-                            try:
-                                from app.services.bookit import system_contact as _sc
-                                _scr = _sc.run_all(db)
-                                if any(v.get("taken") for v in _scr.values()):
-                                    out["bookit_system_followups"] = {k: v["taken"] for k, v in _scr.items()}
-                            except Exception as exc:     # noqa: BLE001
-                                db.rollback()
-                                _logger.error("bookit system follow-ups error: %s", exc, exc_info=True)
                             # Contextual follow-ups that are due (times offered
                             # and unanswered, guide sent, "check back later").
                             _fu = _setter.followup_sweep(db)

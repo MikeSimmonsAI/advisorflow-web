@@ -2260,6 +2260,20 @@ def followup_sweep(db: Session, now: Optional[datetime] = None, limit: int = 20)
             done["skipped"] += 1
             continue
         reason = conv.followup_reason or "pick up where we left off"
+        if reason.startswith("No-show ["):
+            # BookIT no-show (Dec 6): anything that makes "we missed you" wrong now stops it
+            from app.models.models import BookingLink as _BL
+            from app.services.programs import appointment_notifications as _AN
+            _bid = reason[len("No-show ["):].split("]", 1)[0]
+            _b = db.query(_BL).filter(_BL.id == _bid).first()
+            _why = ("the visit is gone" if _b is None else
+                    _AN._no_show_blocker(db, _b, lead, conv.owner_changed_at or (now - timedelta(days=1))))
+            if _why:
+                conv.next_followup_at = None
+                _turn(db, conv, "system", None, action="wait", reason="no-show message not sent: %s" % _why)
+                db.commit()
+                done["skipped"] += 1
+                continue
         conv.next_followup_at = None                     # one attempt, whatever happens
         conv.followups_sent = (conv.followups_sent or 0) + 1
         try:

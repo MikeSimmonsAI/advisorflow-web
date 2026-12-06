@@ -46,12 +46,14 @@ def test_recorded_no_show_gets_one_message_after_the_delay_and_checks_before_sen
     _enable(rl)
     _bookit(rl, noshow_recovery=True, noshow_delay_minutes=30)
     b, start = _noshow(rl, 22)
-    rows = _rows(rl, b, purpose="no_show")
-    assert rows and all(r.due_at >= AN._utc(start) + timedelta(minutes=45 + 30) for r in rows)
-    sent = Sent()
-    AN.run(db, rl["org"].id, now=max(r.due_at for r in rows) + timedelta(minutes=1), sender=sent)
-    msgs = [m for p, ch, m in sent.calls if p == "no_show"]
-    assert msgs and "We missed connecting" in msgs[0]["body"] and "missed your appointment" not in msgs[0]["body"]
+    # Dec 6 7:45 AM: no fixed wording - the system writes it from what the
+    # advisor recorded, through the setter's follow-up sweep, after the delay.
+    from app.models.program_models import ProgramConversation as C
+    from app.services.bookit import system_contact as SC
+    assert not _rows(rl, b, purpose="no_show")
+    c = db.query(C).filter_by(lead_id=b.lead_id).one()
+    assert c.state == "waiting_future" and c.followup_reason.startswith(SC.NOSHOW_TAG % b.id)
+    assert c.next_followup_at >= AN._utc(start) + timedelta(minutes=45 + 30)
     # Right before sending, anything that makes "we missed you" wrong stops it.
     # (Checked directly so the test passes at any hour; the send loop only
     # runs these checks inside message hours.)
@@ -71,7 +73,8 @@ def test_recorded_no_show_gets_one_message_after_the_delay_and_checks_before_sen
     # marked held after all: the follow-up is withdrawn
     b4, s4 = _noshow(rl, 25)
     OPS.attendance(db, prog_of(rl), b4, "completed", rl["staff"], now=datetime.utcnow())
-    assert all(r.status == "skipped" for r in _rows(rl, b4, purpose="no_show"))
+    db.commit()
+    assert db.query(C).filter_by(lead_id=b4.lead_id).one().next_followup_at is None
 
 
 def test_sender_name_is_the_familys_advisor_only_when_switched_on(rl):

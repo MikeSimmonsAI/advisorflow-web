@@ -155,10 +155,10 @@ def follow_up(f: Dict[str, Any], today: str, system_on: bool = False,
                     "why": _quote(res or f.get("why") or "The system handed it back"),
                     "todo": "Management: decide who takes it"}
         return {"kind": "system", "label": "The system is following up",
-                "why": "Taken on %s" % f["system_took"], "todo": "Nothing; the advisor gets the visit it books"}
+                "why": "Given to the system %s" % f["system_took"], "todo": "Nothing; the system sent what the advisor wrote and answers replies"}
     if f.get("new_reply"):
         return {"kind": "unanswered", "label": "Family replied, nobody answered", "why": "Family: \"%s\"" % _quote(said),
-                "todo": "Answer the family"}
+                "todo": ("Write what they should hear; the system sends it" if system_on else "Answer the family")}
     if due and due > today:
         return None
     if res or f.get("fu_date"):
@@ -167,10 +167,11 @@ def follow_up(f: Dict[str, Any], today: str, system_on: bool = False,
     if system_on and conv_state == "callback_requested":
         return {"kind": "no_attempt", "label": "Family asked for a call back",
                 "why": ("Family: \"%s\"" % _quote(said)) if said else _quote(f.get("why") or ""),
-                "todo": "Advisor task: call them back, then record what happened"}
+                "todo": "Write what they should hear; the system sends it"}
     return {"kind": "no_attempt", "label": "No call, text or note recorded",
             "why": ("Family: \"%s\"" % _quote(said)) if said else _quote(f.get("why") or ""),
-            "todo": ("The system follows up today" if system_on else "Call or reply, then record what happened")}
+            "todo": ("Write the follow-up in BookIT; the system sends the message" if system_on
+                     else "Call or reply, then record what happened")}
 
 
 VISIT_KINDS = ("missed", "not_real", "no_proof", "never", "real")
