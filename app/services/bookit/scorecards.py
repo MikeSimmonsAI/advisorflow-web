@@ -29,7 +29,9 @@ def build(db: Session, prog, w, today: Optional[date] = None) -> Dict[str, Any]:
                                 "open_follow_ups": 0, "overdue_follow_ups": 0})
         r.update(sales_month_cents=0, sales_month=0, sales_year_cents=0, sales_year=0, open_opps=0,
                  open_opp_value_cents=0)
-    for s in db.query(BookitSale).filter(BookitSale.organization_id == org, BookitSale.status == "closed").all():
+    from app.services.bookit import practice as _pr
+    for s in _pr.scope(db.query(BookitSale).filter(BookitSale.organization_id == org, BookitSale.status == "closed"),
+                       BookitSale.lead_id, db, org).all():
         who = s.closing_advisor or s.assigned_advisor
         r = rows.get(who)
         if r is None or s.sale_date is None:

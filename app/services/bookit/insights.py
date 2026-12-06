@@ -81,6 +81,8 @@ def _in(d: Optional[str], s: date, e: date) -> bool:
 
 def _sales(db, org: str, w: Who, person: Optional[str]):
     q = db.query(BookitSale).filter(BookitSale.organization_id == org, BookitSale.status != "void")
+    from app.services.bookit import practice as _pr
+    q = _pr.scope(q, BookitSale.lead_id, db, org)
     rows = q.all()
     return [s for s in rows if w.sees(s.closing_advisor, s.assigned_advisor)
             and (person is None or person in (s.closing_advisor, s.assigned_advisor))]

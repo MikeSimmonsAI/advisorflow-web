@@ -92,6 +92,7 @@ def me(response: Response, db: Session = Depends(get_db), user: User = Depends(r
     return {"me": w.as_dict(), "live_for_team": core.is_live(prog),
             "system_contacts": _SC.is_on(prog),          # Dec 6: advisors don't contact families on their own
             "sheet_off": RS.app_only(prog),
+            "practice": _practice_mod.active(),
             "team": core.team_names(db, prog.organization_id) if w.manager else None,
             "choices": {"outcomes": list(workflow.OUTCOMES), "sold": list(RS.SOLD_CHOICES),
                         "what_happened": list(RS.WHAT_HAPPENED), "times": list(RS.TIME_CHOICES),
@@ -570,6 +571,8 @@ def list_requests(response: Response, db: Session = Depends(get_db), user: User 
     prog, w = _ctx(db, user)
     from app.models.bookit_models import BookitServiceRequest as S
     q = db.query(S).filter(S.organization_id == prog.organization_id)
+    from app.services.bookit import practice as _pr
+    q = _pr.scope(q, S.lead_id, db, prog.organization_id)
     if not w.manager:
         q = q.filter(S.assigned_to == (w.name or "-"))
     return {"requests": [workflow.sr_dict(r) for r in q.order_by(S.received_at.desc()).limit(500)]}
@@ -848,6 +851,23 @@ def setup_link(member_id: str, body: Body, request: Request, db: Session = Depen
     from app.services.bookit import logins
     prog, w = _ctx(db, user)
     return _run(db, logins.send_setup, db, prog, w, user, member_id, _base(request), bool(body.data.get("email")))
+
+
+from app.services.bookit import practice as _practice_mod
+
+
+@router.post("/practice/reset")
+def practice_reset(db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Fresh practice families (owner, or the test login in practice mode)."""
+    prog, w = _ctx(db, user)
+    if not (w.admin or _practice_mod.active()):
+        raise HTTPException(status_code=403, detail="Owner or the practice login only.")
+    t = core.cfg(prog).get("test_login") or {}
+    booker = getattr(prog, "booking_user_id", None) or t.get("user_id") or user.id
+    out = _practice_mod.reset(db, prog, booker)
+    core.audit(db, prog.organization_id, w, "practice", prog.id, "reset", "families", None, str(len(out["families"])))
+    db.commit()
+    return out
 
 
 @router.get("/test-login")

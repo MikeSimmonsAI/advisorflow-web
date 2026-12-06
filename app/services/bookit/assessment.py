@@ -391,6 +391,8 @@ def production(db: Session, prog, w: Who, person: Optional[str] = None, today: O
     today = today or date.today()
     names = [person] if person else ([w.name] if (w.name and not w.manager and not w.supervisor) else None)
     q = db.query(BookitSale).filter(BookitSale.organization_id == org, BookitSale.status == "closed")
+    from app.services.bookit import practice as _pr
+    q = _pr.scope(q, BookitSale.lead_id, db, org)
     rows = [s for s in q.all() if w.sees(s.closing_advisor, s.assigned_advisor)
             and (names is None or (s.closing_advisor or s.assigned_advisor) in names)]
     week0 = today - timedelta(days=today.weekday())

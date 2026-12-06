@@ -576,9 +576,11 @@ def _submit_review(db, prog, w: Who, i: BookitInteraction, d: Dict[str, Any]) ->
 def official_pending(db: Session, prog, w: Who) -> List[Dict[str, Any]]:
     if not w.manager:
         raise BookitError("Management only.", 403)
-    rows = (db.query(BookitInteraction).filter(BookitInteraction.organization_id == prog.organization_id,
-                                               BookitInteraction.status == "submitted",
-                                               BookitInteraction.official_state.in_(("pending", "failed")))
+    from app.services.bookit import practice as _pr
+    rows = (_pr.scope(db.query(BookitInteraction).filter(BookitInteraction.organization_id == prog.organization_id,
+                                                         BookitInteraction.status == "submitted",
+                                                         BookitInteraction.official_state.in_(("pending", "failed"))),
+                      BookitInteraction.lead_id, db, prog.organization_id)
             .order_by(BookitInteraction.submitted_at).all())
     return [to_dict(r) for r in rows]
 

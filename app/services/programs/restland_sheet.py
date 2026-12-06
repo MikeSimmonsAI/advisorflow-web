@@ -189,9 +189,17 @@ def sheet_url(prog) -> Optional[str]:
 
 # ── rows ────────────────────────────────────────────────────────────────────
 
+def _practice_on() -> bool:
+    from app.services.bookit import practice
+    return practice.active()
+
+
 def _skip(lead) -> bool:
     from app.services.sci_staging_demo import is_demo_lead
     from app.services.test_records import is_owner_test_lead
+    from app.services.bookit import practice
+    if practice.active():
+        return not practice.is_practice_lead(lead)        # a practice request sees practice families only
     return lead is None or bool(getattr(lead, "is_test", False)) or is_demo_lead(lead) or is_owner_test_lead(lead)
 
 
@@ -471,7 +479,7 @@ def follow_up_rows(db: Session, org_id: str, known_ids=()) -> List[List[Any]]:
         notes = {}
     for c in convs:
         lead = leads.get(c.lead_id)
-        if _skip(lead) or c.is_test:
+        if _skip(lead) or (c.is_test and not _practice_on()):
             continue
         out.append(_conv_row(db, c, lead, events.get(c.id), notes.get(c.lead_id)))
     # Told a time by a person, nothing on the calendar: lock it in.
