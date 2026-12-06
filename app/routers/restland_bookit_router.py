@@ -156,6 +156,22 @@ def edit_follow_up(row_id: str, body: Body, db: Session = Depends(get_db),
     return _run(db, TB.save, db, prog, _board_who(w), user.id, RS.FOLLOW_UPS, row_id, body.data)
 
 
+@router.post("/follow-ups/{row_id}/message")
+def follow_up_message(row_id: str, body: Body, db: Session = Depends(get_db),
+                      user: User = Depends(require_tenant_user)):
+    """Dec 6: the advisor writes what the family should hear; the system writes
+    the message from it and sends it. Advisors never send to families."""
+    from app.services.bookit import system_contact as SC
+    prog, w = _ctx(db, user)
+    try:
+        out = SC.advisor_note(db, prog, w.name, w.manager, row_id, (body.data or {}).get("note", ""))
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    core.audit(db, prog.organization_id, w, "follow_up", row_id, "update", "family_note", None, "sent to the system")
+    db.commit()
+    return out
+
+
 @router.get("/appointments/{row_id}")
 def appointment_detail(row_id: str, response: Response, db: Session = Depends(get_db),
                        user: User = Depends(require_tenant_user)):

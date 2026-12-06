@@ -1,23 +1,14 @@
-"""The system contacts families, not the advisors (owner, Dec 6 1:23 AM: "I don't
-want them contacting the customer on their own I want the system to do that
-for them").
+"""The system contacts families, not the advisors (owner, Dec 6).
 
-When a BookIT follow-up comes due, the system takes it: the family's
-conversation goes back to the appointment setter as a follow-up, and the
-setter's own follow-up sweep writes ONE contextual message with real times
-(text and email, through the usual consent, hours and spacing checks) and
-answers whatever the family writes back. Advisors get the visits it books.
+1:23 AM: "I don't want them contacting the customer on their own I want the
+system to do that for them". 7:45 AM: the advisors write each follow-up; the
+system reads what they wrote (and what the family said) and writes the real
+message, and the system sends it. The no-show rebook message is written the
+same way from what the advisor recorded about that no-show.
 
-Never handed to the system (a person decides):
-- Do Not Contact / opted out / stopped
-- the family asked for a call back
-- someone passed away, wrong number, asked to stop, or says it's already handled
-- a follow-up the system already took for this due date (once per due date)
-If the setter can't write a good message it hands the family to a person, as it
-always does - that shows in the Check-up as "The system couldn't; needs a person".
-
-Off until the owner switches it on (bookit.system_contacts.on). At most
-`daily_cap` families a day (default 25), oldest due first.
+Both go through the appointment setter's follow-up sweep, so consent, message
+hours, spacing, Do Not Contact, the sender name and "only with real times"
+all apply. Advisors never send.
 """
 from __future__ import annotations
 
@@ -75,71 +66,84 @@ def eligible(f: Dict[str, Any], conv, lead, today: str) -> Optional[str]:
     return None
 
 
-def run(db: Session, prog, now: Optional[datetime] = None) -> Dict[str, Any]:
-    """One pass: hand today's due follow-ups to the system, up to the cap."""
-    from app.models.models import Lead
-    from app.models.program_models import HandoffSheetRow as R, ProgramConversation as C
+NOSHOW_TAG = "No-show [%s]"    # followup_reason prefix: the booking it belongs to
+
+
+def hand_over(db: Session, prog, lead, reason: str, when: datetime, actor: str) -> Optional[str]:
+    """Give the family's conversation to the system with what to say. The
+    appointment setter's follow-up sweep writes the message from `reason` and
+    the family's own words, and sends it (consent, hours, spacing, Do Not
+    Contact and sender name all checked there). Returns why not, or None."""
     from app.services.programs import ai_setter as S
-    from app.services.programs import team_board as TB
-    out = {"taken": 0, "skipped": {}, "on": False}
-    s = settings(prog)
-    if not s["on"]:
-        return out
-    out["on"] = True
-    now = now or datetime.utcnow()
-    today = _today()
+    if lead is None:
+        return "no family record"
+    if (getattr(lead, "status", None) or "").lower() in ("dnc", "do_not_contact", "opted_out"):
+        return "the family asked not to be contacted"
+    conv = S.conversation_for(db, lead)
+    if conv.state == "stopped":
+        return "the family asked us to stop"
+    now = datetime.utcnow()
+    conv.state = "waiting_future"
+    conv.next_followup_at = when
+    conv.followup_reason = reason[:3000]
+    conv.followups_sent = min(int(conv.followups_sent or 0), S.MAX_FOLLOWUPS - 1)
+    conv.handoff_reason = None
+    conv.owner_changed_at, conv.owner_changed_by = now, actor[:120]
+    conv.owner_note = "The system writes and sends this (BookIT)"
+    S._turn(db, conv, "system", None, action="owner_ai", reason=("BookIT: " + reason)[:500])
+    return None
+
+
+def advisor_note(db: Session, prog, w_name: str, is_manager: bool, row_id: str, note: str) -> Dict[str, Any]:
+    """Owner, Dec 6 7:45 AM: the advisor writes each follow-up; the system
+    writes the actual message from it and sends it. Advisors never send."""
+    from app.models.models import Lead
+    from app.models.program_models import HandoffSheetRow as R
+    from app.services.bookit.core import BookitError
+    note = (note or "").strip()
+    if len(note) < 5:
+        raise BookitError("Write what the family should hear.")
+    if not is_on(prog):
+        raise BookitError("System messages are switched off. Ask management.", 409)
     org = prog.organization_id
-    recs = {r.row_id: r for r in db.query(R).filter(R.organization_id == org, R.tab == "Follow-Ups").all()}
-    taken_today = sum(1 for r in recs.values() if json.loads(r.staff_json or "{}").get(MARK_ON) == today)
-    room = s["daily_cap"] - taken_today
-    if room <= 0:
-        out["skipped"]["daily limit reached"] = 1
-        return out
-    fus = [f for f in TB.work(db, prog)["follow_ups"] if f.get("open") and str(f.get("id", "")).startswith("FU-")]
-    fus.sort(key=lambda f: (f.get("follow_up_on") or "0000", f.get("added") or ""))
-    for f in fus:
-        if room <= 0:
-            break
-        rid = f["id"]
-        rec = recs.get(rid)
-        if rec is None:
-            continue
-        snap = json.loads(rec.staff_json or "{}")
-        due = f.get("follow_up_on") or today
-        if snap.get(MARK) == due:
-            continue                                     # once per due date
-        conv = db.query(C).filter(C.id == rid[3:], C.organization_id == org).first()
-        lead = db.query(Lead).filter(Lead.id == conv.lead_id).first() if conv else None
-        why = eligible(f, conv, lead, today)
-        if why:
-            out["skipped"][why] = out["skipped"].get(why, 0) + 1
-            continue
-        reason = "BookIT follow-up due %s%s" % (due, (": " + f["why"]) if f.get("why") else "")
-        conv.state = "waiting_future"
-        conv.next_followup_at = now
-        conv.followup_reason = reason[:250]
-        conv.followups_sent = min(int(conv.followups_sent or 0), S.MAX_FOLLOWUPS - 1)
-        conv.handoff_reason = None
-        conv.owner_changed_at, conv.owner_changed_by = now, "BookIT system follow-up"
-        conv.owner_note = "The system is following up (BookIT)"
-        S._turn(db, conv, "system", None, action="owner_ai", reason="BookIT: the system takes this follow-up (due %s)"
-                % due)
-        snap[MARK], snap[MARK_ON] = due, today
-        rec.staff_json = json.dumps(snap)
-        out["taken"] += 1
-        room -= 1
+    rec = db.query(R).filter(R.organization_id == org, R.row_id == row_id, R.tab == "Follow-Ups").first()
+    if rec is None or rec.lead_id is None:
+        raise BookitError("That follow-up is no longer on the list.", 404)
+    if not is_manager and (rec.assigned_to or "") != w_name:
+        raise BookitError("That one isn't assigned to you.", 403)
+    lead = db.query(Lead).filter(Lead.id == rec.lead_id).first()
+    who = w_name or "the advisor"
+    reason = ("The family's advisor %s worked this follow-up and wrote what the family should hear: \"%s\". "
+              "Write the message from that, in a warm, plain voice, true to what the advisor wrote and to what "
+              "the family last said. Don't add promises the advisor didn't make. Offer times if it's about meeting."
+              % (who, note[:1500]))
+    why = hand_over(db, prog, lead, reason, datetime.utcnow(), "BookIT advisor note: %s" % who)
+    if why:
+        raise BookitError("The system can't message this family: %s." % why)
+    snap = json.loads(rec.staff_json or "{}")
+    today = _today()
+    notes = list(snap.get("_family_notes") or [])[-19:]
+    notes.append({"on": datetime.utcnow().isoformat(timespec="minutes"), "by": who, "note": note[:1500]})
+    snap["_family_notes"] = notes
+    snap[MARK] = max(snap.get(MARK) or "", today)
+    snap[MARK_ON] = today
+    rec.staff_json = json.dumps(snap)
     db.commit()
-    return out
+    return {"ok": True, "notes": notes}
 
 
-def run_all(db: Session, now: Optional[datetime] = None) -> Dict[str, Any]:
-    from app.models.program_models import OutreachProgram
-    res = {}
-    for prog in db.query(OutreachProgram).all():
-        if is_on(prog):
-            try:
-                res[prog.organization_id] = run(db, prog, now)
-            except Exception:                            # noqa: BLE001 - the next pass tries again
-                db.rollback()
-                raise
-    return res
+def no_show_reason(db: Session, booking) -> str:
+    """What the advisor recorded about a no-show, for the system to write from."""
+    from app.models.bookit_models import BookitDisposition as D
+    d = db.query(D).filter(D.appointment_id == booking.id).first()
+    bits = []
+    if d is not None:
+        for label, v in (("why", d.noshow_reason), ("what was tried", d.contact_attempt),
+                         ("notes", d.final_notes), ("next step", d.next_action)):
+            if v:
+                bits.append("%s: %s" % (label, str(v)[:600]))
+    recorded = ("; ".join(bits)) if bits else "nothing beyond the no-show"
+    return ((NOSHOW_TAG % booking.id) + " - the family missed their visit. The advisor recorded %s. "
+            "Write one kind message that fits what actually happened (if they called or texted that something "
+            "came up, acknowledge it; if we never heard from them, simply say we missed them). Never blame. "
+            "Offer new times: at Restland, by phone, or at their home." % recorded)

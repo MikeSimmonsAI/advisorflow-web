@@ -477,16 +477,26 @@ def schedule_no_show(db: Session, booking, *, now: Optional[datetime] = None) ->
     mins = int(getattr(booking, "appt_duration", None) or 45)
     delay = int(bk.get("noshow_delay_minutes") or NO_SHOW_DELAY_MINUTES)
     due = next_permitted(max(_start_utc(booking) + timedelta(minutes=mins + delay), now), s)
-    made = 0
-    for ch in channels(db, lead):
-        if _add(db, booking, lead, "no_show", ch, _version(booking), due):
-            made += 1
+    # Owner, Dec 6 7:45 AM: the words come from what the advisor recorded about
+    # THIS no-show, written by the system - not one fixed message.
+    from app.services.bookit import system_contact as SC
+    from app.services.programs import identity as _id
+    prog = _id.program_for_org(db, lead.organization_id)
+    why = SC.hand_over(db, prog, lead, SC.no_show_reason(db, booking), due, "BookIT no-show")
     db.flush()
-    return {"scheduled": made, "due_at": due.isoformat() + "Z"}
+    if why:
+        return {"scheduled": 0, "reason": why}
+    return {"scheduled": 1, "due_at": due.isoformat() + "Z", "written_by": "system"}
 
 
 def _cancel_no_show(db: Session, booking, why: str) -> int:
     n = 0
+    from app.models.program_models import ProgramConversation as _C
+    from app.services.bookit import system_contact as SC
+    for c in (db.query(_C).filter(_C.lead_id == booking.lead_id, _C.next_followup_at.isnot(None),
+                                  _C.followup_reason.like((SC.NOSHOW_TAG % booking.id) + "%")).all()):
+        c.next_followup_at = None
+        n += 1
     for r in (db.query(AppointmentNotification).filter(AppointmentNotification.booking_id == booking.id,
                                                        AppointmentNotification.purpose == "no_show",
                                                        AppointmentNotification.status.in_(OPEN)).all()):
