@@ -33,7 +33,8 @@ const MANAGEMENT = [['command', 'Command Center'], ['team', 'Advisor Management'
 const MANAGEMENT_KEYS = MANAGEMENT.map(([p]) => p)
 // [title, line for an advisor, line for a manager]
 const HEADINGS = {
-  '': ['My Day', 'Your day', 'The whole team'],
+  '': ['My Day', 'Your appointments, conversations and next steps.', 'The whole team'],
+  'walk-in': ['Front Desk Walk-In', 'Quickly capture the visitor, loved one and garden.', 'Quickly capture the visitor, loved one and garden.'],
   appointments: ['Appointments', 'Your appointments', 'Every advisor'],
   'follow-ups': ['Follow-Ups', 'Your follow-ups', 'Every advisor'],
   families: ['My Families', 'Your families', 'Every advisor'],
@@ -160,6 +161,7 @@ export default function BookitApp() {
                 <Route path="evo6" element={<S.Evo6 kind="evo6" />} />
                 <Route path="add-leads" element={<S.AddLeads />} />
                 <Route path="families" element={<S.Families />} />
+                <Route path="walk-in" element={<S.WalkIn />} />
                 <Route path="service" element={<S.Service />} />
                 <Route path="sales" element={<S.Sales />} />
                 <Route path="performance" element={<S.Performance />} />

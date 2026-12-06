@@ -172,6 +172,9 @@ def _extra_owners(db: Session, org: str, lead_id: str) -> Iterable[str]:
         BookitReferralContact.organization_id == org, BookitReferralContact.lead_id == lead_id)]
     out += [a for (a,) in db.query(BookitAddCase.assigned_advisor).filter(
         BookitAddCase.organization_id == org, BookitAddCase.contact_lead_id == lead_id)]
+    from app.models.bookit_models import BookitWalkIn
+    out += [a for (a,) in db.query(BookitWalkIn.assigned_advisor).filter(          # Dec 6: front-desk visits
+        BookitWalkIn.organization_id == org, BookitWalkIn.lead_id == lead_id)]
     return [a for a in out if a]
 
 

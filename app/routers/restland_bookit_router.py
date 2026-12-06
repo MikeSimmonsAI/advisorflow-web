@@ -934,6 +934,60 @@ def family_open_quotes(lead_id: str, response: Response, db: Session = Depends(g
     return {"items": quotes.open_for_family(db, prog, lead_id)}
 
 
+# ── Front Desk Walk-In (Dec 6) ──────────────────────────────────────────────
+
+def _field_error(db, e):
+    db.rollback()
+    raise HTTPException(status_code=e.status, detail={"message": str(e), "field": e.field} if e.field else str(e))
+
+
+@router.get("/walk-ins/options")
+def walk_in_options(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    from app.services.bookit import walkins
+    prog, w = _ctx(db, user)
+    return dict(walkins.options(db, prog), me=w.name, team=core.team_names(db, prog.organization_id) if w.manager else None)
+
+
+@router.post("/walk-ins")
+def save_walk_in(body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """FSAs record front-desk visits (no owner/admin rights needed)."""
+    from app.services.bookit import walkins
+    prog, w = _ctx(db, user)
+    try:
+        return walkins.save(db, prog, w, body.data)
+    except core.BookitError as e:
+        _field_error(db, e)
+
+
+@router.get("/walk-ins/recent")
+def recent_walk_ins(response: Response, limit: int = 8, person: Optional[str] = None, db: Session = Depends(get_db),
+                    user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    from app.services.bookit import walkins
+    prog, w = _ctx(db, user)
+    return walkins.recent(db, prog, w, limit, person)
+
+
+@router.get("/walk-ins")
+def find_walk_ins(response: Response, garden: Optional[str] = None, interest: Optional[str] = None,
+                  other_spaces: Optional[str] = None, source: Optional[str] = None, db: Session = Depends(get_db),
+                  user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    from app.services.bookit import walkins
+    prog, w = _ctx(db, user)
+    return walkins.search(db, prog, w, garden, interest, other_spaces, source)
+
+
+@router.get("/families/{lead_id}/walk-ins")
+def family_walk_ins(lead_id: str, response: Response, db: Session = Depends(get_db),
+                    user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    from app.services.bookit import walkins
+    prog, w = _ctx(db, user)
+    return _run(db, walkins.for_family, db, prog, w, lead_id)
+
+
 # ── FSA Coach ───────────────────────────────────────────────────────────────
 
 @router.get("/coach")
