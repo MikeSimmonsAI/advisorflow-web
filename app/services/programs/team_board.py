@@ -301,6 +301,7 @@ def work(db: Session, prog, person: Optional[str] = None, today: Optional[date] 
             "fu_date": vals.get("fu_date", ""), "fu_result": vals.get("fu_result", ""),
             "last_update": _ct(rec.staff_changed_at or rec.assigned_at) if rec else None,
             "saving": waiting, "open": is_open,
+            "system_took": vals.get("_system_checkin", ""),     # the due date the system followed up (Dec 6)
             "due_now": is_open and (due is None or due <= today.isoformat()),
         })
     _activity(db, fus, recs)

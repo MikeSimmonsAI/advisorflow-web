@@ -109,6 +109,9 @@ def visit(a: Dict[str, Any], msgs: List[Dict[str, Any]]) -> Optional[Dict[str, s
         if AWAY.search(notes):
             return {"kind": "not_real", "label": "Not a real no-show: lives elsewhere / later date",
                     "why": "Notes: " + _quote(notes), "todo": "Mark Rescheduled with the later date"}
+        if a.get("system_noshow"):
+            return {"kind": "real", "label": "Real no-show: the system sent the rebook message",
+                    "why": "Sent %s" % a["system_noshow"], "todo": "Nothing; the system answers if they reply"}
         if notes and TRIED.search(notes):
             return {"kind": "real", "label": "Real no-show: the advisor tried to reach them",
                     "why": "Notes: " + _quote(notes), "todo": "Follow up to reschedule"}
@@ -125,8 +128,11 @@ def visit(a: Dict[str, Any], msgs: List[Dict[str, Any]]) -> Optional[Dict[str, s
     return None
 
 
-def follow_up(f: Dict[str, Any], today: str) -> Optional[Dict[str, str]]:
-    """Sort one follow-up. None when it's done, booked, closed or not due yet."""
+def follow_up(f: Dict[str, Any], today: str, system_on: bool = False,
+              conv_state: Optional[str] = None) -> Optional[Dict[str, str]]:
+    """Sort one follow-up. None when it's done, booked, closed or not due yet.
+    `system_on`: the system contacts families (Dec 6), so the job left for a
+    person is different - advisors don't call on their own."""
     if f.get("done") or not f.get("open"):
         return None
     said = (f.get("said") or "").strip()
@@ -143,6 +149,13 @@ def follow_up(f: Dict[str, Any], today: str) -> Optional[Dict[str, str]]:
     if HANDLED.search(said):
         return {"kind": "handled", "label": "Family says it's already handled", "why": "Family: \"%s\"" % _quote(said),
                 "todo": "Check the file and close it"}
+    if f.get("system_took") and f["system_took"] >= (f.get("follow_up_on") or "0000"):
+        if conv_state == "human":
+            return {"kind": "system_failed", "label": "The system couldn't; needs a person",
+                    "why": _quote(res or f.get("why") or "The system handed it back"),
+                    "todo": "Management: decide who takes it"}
+        return {"kind": "system", "label": "The system is following up",
+                "why": "Taken on %s" % f["system_took"], "todo": "Nothing; the advisor gets the visit it books"}
     if f.get("new_reply"):
         return {"kind": "unanswered", "label": "Family replied, nobody answered", "why": "Family: \"%s\"" % _quote(said),
                 "todo": "Answer the family"}
@@ -151,13 +164,17 @@ def follow_up(f: Dict[str, Any], today: str) -> Optional[Dict[str, str]]:
     if res or f.get("fu_date"):
         return {"kind": "unfinished", "label": "Tried, not finished", "why": _quote(res or "Attempt on %s" % f["fu_date"]),
                 "todo": "Set the next date or close it"}
+    if system_on and conv_state == "callback_requested":
+        return {"kind": "no_attempt", "label": "Family asked for a call back",
+                "why": ("Family: \"%s\"" % _quote(said)) if said else _quote(f.get("why") or ""),
+                "todo": "Advisor task: call them back, then record what happened"}
     return {"kind": "no_attempt", "label": "No call, text or note recorded",
             "why": ("Family: \"%s\"" % _quote(said)) if said else _quote(f.get("why") or ""),
-            "todo": "Call or reply, then record what happened"}
+            "todo": ("The system follows up today" if system_on else "Call or reply, then record what happened")}
 
 
 VISIT_KINDS = ("missed", "not_real", "no_proof", "never", "real")
-FU_KINDS = ("unanswered", "no_attempt", "unfinished", "handled", "care")
+FU_KINDS = ("unanswered", "system_failed", "no_attempt", "unfinished", "handled", "care", "system")
 
 
 def build(db: Session, prog, w, person: Optional[str] = None, now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -173,13 +190,31 @@ def build(db: Session, prog, w, person: Optional[str] = None, now: Optional[date
     # Reply times are UTC; Central is 5-6 hours behind, and the window has days of slack.
     msgs = _family_msgs(db, list({a["lead_id"] for a in appts if a.get("lead_id")}), oldest)
     visits, followups = [], []
+    from app.models.reset_models import AppointmentNotification as _N
+    sent_ns = {}
+    ids = [a["id"] for a in appts]
+    for i in range(0, len(ids), 500):
+        for bid, at in db.query(_N.booking_id, _N.sent_at).filter(_N.booking_id.in_(ids[i:i + 500]),
+                                                                    _N.purpose == "no_show", _N.status == "sent").all():
+            if at is not None:
+                sent_ns[bid] = _to_ct(at).strftime("%b %-d, %-I:%M %p")
     for a in appts:
+        if a["id"] in sent_ns:
+            a = dict(a, system_noshow=sent_ns[a["id"]])
         v = visit(a, msgs.get(a.get("lead_id"), []))
         if v:
             visits.append(dict(v, id=a["id"], lead_id=a.get("lead_id"), family=a.get("family"), date=a.get("date"),
                                time=a.get("time"), advisor=a.get("assigned") or "", outcome=a.get("outcome") or ""))
+    from app.services.bookit import system_contact as SC
+    from app.models.program_models import ProgramConversation as _C
+    system_on = SC.is_on(prog)
+    cids = [f["id"][3:] for f in fus if str(f.get("id", "")).startswith("FU-")]
+    states = {}
+    for i in range(0, len(cids), 500):
+        states.update(dict(db.query(_C.id, _C.state).filter(_C.id.in_(cids[i:i + 500])).all()))
     for f in fus:
-        v = follow_up(f, today)
+        st = states.get(str(f.get("id", ""))[3:]) if str(f.get("id", "")).startswith("FU-") else None
+        v = follow_up(f, today, system_on, st)
         if v:
             followups.append(dict(v, id=f["id"], lead_id=f.get("lead_id"), family=f.get("family"),
                                   advisor=f.get("assigned") or "", added=(f.get("added") or "")[:10],
@@ -198,5 +233,5 @@ def build(db: Session, prog, w, person: Optional[str] = None, now: Optional[date
             "followed_up": sum(1 for f in fus if f.get("done") or not f.get("open"))}
     visits.sort(key=lambda x: (VISIT_KINDS.index(x["kind"]), x["advisor"], x["date"] or ""))
     followups.sort(key=lambda x: (FU_KINDS.index(x["kind"]), x["advisor"], x["added"]))
-    return {"checked_at": now.isoformat(timespec="minutes"), "by_advisor": by, "visits": visits,
+    return {"checked_at": now.isoformat(timespec="minutes"), "system_on": system_on, "by_advisor": by, "visits": visits,
             "follow_ups": followups, "fine": fine}
