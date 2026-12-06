@@ -392,9 +392,10 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
     <Panel title={a.family || 'Appointment'} sub={`${fmtDate(a.date)} · ${fmtTime(a.time)} CT · ${(VISIT[a.visit] || VISIT.unknown)[0]}`} onClose={onClose}
       foot={mode === 'view' && (me.me.view_only ? (/^(Booked|Confirmed)/.test(a.status || '') && !a.outcome && me.me.supervisor
         ? <button className="bk-btn pri" onClick={() => setMode('handoff')}>Hand off</button> : null) : <>
-        {a.phone && <a className="bk-btn" href={'tel:' + a.phone}><Icon name="phone" />Call</a>}
-        {a.phone && <a className="bk-btn" href={'sms:' + a.phone}><Icon name="text" />Text</a>}
-        {a.email && <a className="bk-btn" href={'mailto:' + a.email}><Icon name="mail" />Email</a>}
+        {!(me.system_contacts && !me.me.manager) && <>
+          {a.phone && <a className="bk-btn" href={'tel:' + a.phone}><Icon name="phone" />Call</a>}
+          {a.phone && <a className="bk-btn" href={'sms:' + a.phone}><Icon name="text" />Text</a>}
+          {a.email && <a className="bk-btn" href={'mailto:' + a.email}><Icon name="mail" />Email</a>}</>}
         {/^(Booked|Confirmed)/.test(a.status || '') && !a.outcome && <>
           <button className="bk-btn" onClick={() => setMode('handoff')}>Hand off</button>
           <button className="bk-btn" onClick={() => setMode('move')}>Reschedule</button>
@@ -941,9 +942,10 @@ function FollowUpPanel({ id, onClose }) {
   }
   return (
     <Panel title={f.family} sub={(f.why || '').split('\n')[0]} onClose={onClose}
-      foot={<>{f.phone && <a className="bk-btn" href={'tel:' + f.phone}><Icon name="phone" />Call</a>}
-        {f.phone && <a className="bk-btn" href={'sms:' + f.phone}><Icon name="text" />Text</a>}
+      foot={<>{f.phone && (!me.system_contacts || me.me.manager || /call ?back/i.test(f.why || '')) && <a className="bk-btn" href={'tel:' + f.phone}><Icon name="phone" />Call</a>}
+        {f.phone && (!me.system_contacts || me.me.manager) && <a className="bk-btn" href={'sms:' + f.phone}><Icon name="text" />Text</a>}
         <button className="bk-btn pri" onClick={save}>Save</button></>}>
+      {me.system_contacts && !me.me.manager && <p className="faint">The system contacts this family for you. Call only when they asked for a call back.</p>}
       <div className="bk-card" style={{ marginBottom: 12 }}>
         <dl className="bk-kv"><dt>Phone</dt><dd>{f.phone || '—'}</dd><dt>Email</dt><dd>{f.email || '—'}</dd>
           <dt>Why</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{f.why}</dd><dt>They said</dt><dd>{f.said}</dd>
@@ -1547,8 +1549,8 @@ export function Scorecards() {
 // family's own messages. Advisors see their own; supervisors see everyone.
 const VISIT_COLS = [['v_missed', 'We may have missed them'], ['v_not_real', 'Not a real no-show'], ['v_no_proof', 'No-Show, nothing says what was tried'],
   ['v_never', 'Outcome never recorded'], ['v_real', 'Real no-show']]
-const FU_COLS = [['f_unanswered', 'Family replied, nobody answered'], ['f_no_attempt', 'No attempt recorded'], ['f_unfinished', 'Tried, not finished'],
-  ['f_handled', 'Says already handled'], ['f_care', 'Passed away / asked to stop']]
+const FU_COLS = [['f_unanswered', 'Family replied, nobody answered'], ['f_system_failed', "System couldn't, needs a person"], ['f_no_attempt', 'No attempt recorded'],
+  ['f_unfinished', 'Tried, not finished'], ['f_handled', 'Says already handled'], ['f_care', 'Passed away / asked to stop'], ['f_system', 'System is following up']]
 export function Checkup() {
   const { me, refresh } = useBk()
   const [who, setWho] = useState('')
@@ -1558,7 +1560,7 @@ export function Checkup() {
   if (!d) return <div className="bk-card"><Skeleton rows={8} /></div>
   const visits = d.visits.filter(v => !kind || 'v_' + v.kind === kind)
   const fus = d.follow_ups.filter(f => !kind || 'f_' + f.kind === kind)
-  const bad = k => ['v_missed', 'f_unanswered', 'f_care'].includes(k)
+  const bad = k => ['v_missed', 'f_unanswered', 'f_care', 'f_system_failed'].includes(k)
   return (
     <div>
       {me.me.manager && <Toolbar><select value={who} onChange={e => { setWho(e.target.value); setKind('') }} aria-label="Advisor">
@@ -1579,7 +1581,7 @@ export function Checkup() {
       <section className="bk-card"><h2>Follow-ups not finished<small>{num(fus.length)}</small></h2>
         {fus.length === 0 ? <Empty>Nothing to fix.</Empty> : <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>What it is</th><th>Family</th><th>Added</th><th>Advisor</th><th>Why</th><th>What to do</th></tr></thead>
           <tbody>{fus.map(f => <tr key={f.id} className="click" onClick={() => setOpen({ t: 'f', id: f.id })}>
-            <td><span className={'bk-pill' + (['unanswered', 'care'].includes(f.kind) ? ' err' : '')}>{f.label}</span></td><td><b>{f.family}</b></td>
+            <td><span className={'bk-pill' + (['unanswered', 'care', 'system_failed'].includes(f.kind) ? ' err' : '')}>{f.label}</span></td><td><b>{f.family}</b></td>
             <td>{fmtDate(f.added)}</td><td>{f.advisor || 'Not assigned'}</td><td className="faint">{f.why}</td><td>{f.todo}</td></tr>)}</tbody></table></div>}</section>
       {open?.t === 'a' && <AppointmentPanel id={open.id} onClose={() => { setOpen(null); refresh() }} />}
       {open?.t === 'f' && <FollowUpPanel id={open.id} onClose={() => { setOpen(null); refresh() }} />}
@@ -1833,6 +1835,12 @@ function FamilyMessages() {
     <div className="bk-field"><label>Minutes after the scheduled end</label><input type="number" min="15" max="240" value={d.noshow_delay_minutes} onChange={e => setD({ ...d, noshow_delay_minutes: e.target.value })} onBlur={() => put({ noshow_delay_minutes: Number(d.noshow_delay_minutes) })} /></div>
     <p className="faint">Exact wording: “{p.no_show}”</p>
     <p className="faint">It goes only inside the normal message hours, only when an advisor recorded No-Show (never just because notes are empty), and it's cancelled if the family replies, books again, opts out, or the visit is marked as held.</p>
+    <label className="bk-line flat"><span><input type="checkbox" checked={d.system_contacts} onChange={e => put({ system_contacts: e.target.checked })} /> <b>The system follows up</b> with families when their follow-up comes due (advisors don't contact families on their own)</span></label>
+    <div className="bk-field"><label>Most families a day</label><input type="number" min="1" max="200" value={d.system_contacts_cap} onChange={e => setD({ ...d, system_contacts_cap: e.target.value })} onBlur={() => put({ system_contacts_cap: Number(d.system_contacts_cap) })} /></div>
+    <p className="faint">The assistant that already answers family replies writes one message that fits each family, with real open times, by text and email, inside message hours. It never takes a family that is Do Not Contact, asked for a call back, lost someone, gave a wrong number, asked to stop, or says it's already handled; those stay with a person.</p>
+    <h3>Google Sheet</h3>
+    <div className="bk-field"><label>Stop using the Sheet on</label><input type="date" value={d.sheet_off_from || ''} onChange={e => put({ sheet_off_from: e.target.value })} /></div>
+    <p className="faint">{d.sheet_off ? 'The Sheet is off. BookIT is the only place; nothing is read from or written to the Sheet.' : d.sheet_off_from ? 'Until then the Sheet and BookIT stay in sync. From that day BookIT is the only place.' : 'The Sheet and BookIT stay in sync until you pick a day.'}</p>
   </div>)
 }
 

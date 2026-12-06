@@ -22,8 +22,8 @@ from app.services.programs import restland_sheet as RS
 OUTCOMES = ("Showed", "No-Show", "Rescheduled", "Cancelled")
 NOSHOW_REASONS = ("Unknown", "Forgot", "Schedule conflict", "Illness or emergency", "Didn't answer the call",
                   "Wrong time or address", "No longer interested", "Other")
-CONTACT_ATTEMPTS = ("Called - reached them", "Called - voicemail", "Called - no answer", "Texted", "Emailed",
-                    "No attempt yet")
+CONTACT_ATTEMPTS = ("Waited - the system sends the rebook message", "Called - reached them", "Called - voicemail",
+                    "Called - no answer", "Texted", "Emailed", "No attempt yet")
 CANCEL_REASONS = ("Family asked to cancel", "Family declined", "Duplicate booking", "Booked by mistake",
                   "Family moved away", "Family passed away", "Other")
 RESCHEDULE_REASONS = ("Family asked", "Advisor conflict", "Missed - rebooked", "Weather", "Other")

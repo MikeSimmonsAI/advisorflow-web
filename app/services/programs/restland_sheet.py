@@ -152,6 +152,36 @@ def sheet_id(prog) -> Optional[str]:
         return None
 
 
+def sheet_off_from(prog) -> Optional[str]:
+    """The day the Google Sheet stops (owner, Dec 6 1:23 AM: "we are going away
+    from using the google sheets altogether"). A Central date, YYYY-MM-DD, set
+    in BookIT. From that day BookIT is the only place: nothing is read from or
+    written to the Sheet, and assignments, edits and rotation run in the app."""
+    try:
+        cfg = json.loads(getattr(prog, "booking_policy_json", None) or "{}").get("handoff_sheet") or {}
+        v = str(cfg.get("off_from") or "").strip()
+        return v if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
+    except (ValueError, AttributeError):
+        return None
+
+
+def app_only(prog, now: Optional[datetime] = None) -> bool:
+    off = sheet_off_from(prog)
+    return bool(off) and _central(now or datetime.utcnow()).date().isoformat() >= off
+
+
+def app_team(db: Session, org: str) -> List[Dict[str, Any]]:
+    """The team as BookIT keeps it (used once the Sheet is off): same shape as
+    read_team, oldest member first so the rotation order stays steady."""
+    from app.models.program_models import ProgramTeamMember as M
+    team = []
+    for i, m in enumerate(db.query(M).filter(M.organization_id == org, M.name != "Test Advisor")
+                          .order_by(M.created_at, M.name).all()):
+        team.append({"name": m.name, "row": i + 2, "active": bool(m.active), "placeholder": False,
+                     "phone": m.phone or "", "email": m.email or ""})
+    return team
+
+
 def sheet_url(prog) -> Optional[str]:
     sid = sheet_id(prog)
     return "https://docs.google.com/spreadsheets/d/%s/edit" % sid if sid else None
@@ -1023,8 +1053,9 @@ def _bookit_flag(db, org: str, kind: str, row_id: str, title: str, body: str) ->
 def _pause_alert(db, prog, name: str, since: datetime, now: datetime) -> None:
     from app.services.programs import alert_ledger as L
     when = since.strftime("%b %-d")
-    sms = ("Restland sheet: %s hasn't updated the sheet since %s. New families are no longer being assigned "
-           "to them until they do." % (name, when))
+    where = "BookIT" if app_only(prog, now) else "the sheet"
+    sms = ("Restland: %s hasn't updated %s since %s. New families are no longer being assigned "
+           "to them until they do." % (name, where, when))
     L.page(db, prog, lead_id=None, key="handoff-paused:%s:%s" % (name.lower(), now.strftime("%Y%m%d")),
            kind="handoff", sms_text=sms, subject="Restland sheet - %s paused (no updates in a week)" % name,
            html="<p>%s</p>" % sms, management=True, coalesce=False, audit_message=sms)
@@ -1825,8 +1856,11 @@ def _app_followups(db, client, sid: str, fu_staff: Dict[str, Dict[str, Any]], kn
         convs += db.query(ProgramConversation).filter(
             ProgramConversation.id.in_([r[3:] for r in rids[i:i + 500]])).all()
     events = followup_events(db, convs)
-    head = client.spreadsheets().values().get(spreadsheetId=sid, range=_rng(FOLLOW_UPS, "A1:AN1")).execute()
-    header = [str(c).strip() for c in ((head.get("values") or [[]])[0])]
+    if client is None:                                   # the Sheet is off: the app's own record only
+        header = list(FU_WORK_COLUMNS) + [LAST_UPDATE_HEADER]
+    else:
+        head = client.spreadsheets().values().get(spreadsheetId=sid, range=_rng(FOLLOW_UPS, "A1:AN1")).execute()
+        header = [str(c).strip() for c in ((head.get("values") or [[]])[0])]
     labels = dict(zip(FU_WORK_KEYS, FU_WORK_COLUMNS))
     cols = {k: header.index(lbl) for k, lbl in labels.items() if lbl in header}
     lu = header.index(LAST_UPDATE_HEADER) if LAST_UPDATE_HEADER in header else None
@@ -1859,12 +1893,16 @@ def _app_followups(db, client, sid: str, fu_staff: Dict[str, Dict[str, Any]], kn
             snap["_last_update"] = last.isoformat()
             moved += 1
         rec.staff_json = json.dumps(snap)
-    if data:
+    if data and client is not None:
         for i in range(0, len(data), 500):
             client.spreadsheets().values().batchUpdate(
                 spreadsheetId=sid, body={"valueInputOption": "RAW", "data": data[i:i + 500]}).execute()
     db.flush()
     return {"followed_up": done, "last_update": moved}
+
+
+class _SheetOff(Exception):
+    """Internal: a Sheet-only step skipped because the Sheet is off."""
 
 
 def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any]]],
@@ -1878,17 +1916,35 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
     org = prog.organization_id
     today_serial = int(central_serial(now))
     out: Dict[str, Any] = {"changes": 0, "assigned": 0, "paused": []}
-    team = read_team(client, sid)
-    try:                                                 # the team board's people follow the Team tab
-        from app.services.programs import team_board as TB
-        TB.sync_members(db, org, team, now)
-    except Exception as exc:                             # noqa: BLE001
-        db.rollback()
-        log.warning("team board members not synced: %s", str(exc)[:300])
+    sheet = client is not None                           # None: the Sheet is off (app_only)
+    if sheet:
+        team = read_team(client, sid)
+        try:                                             # the team board's people follow the Team tab
+            from app.services.programs import team_board as TB
+            TB.sync_members(db, org, team, now)
+        except Exception as exc:                         # noqa: BLE001
+            db.rollback()
+            log.warning("team board members not synced: %s", str(exc)[:300])
+    else:
+        team = app_team(db, org)                         # BookIT's own team list
     known = {r.row_id: r for r in db.query(R).filter(R.organization_id == org).all()}
-    staff = {tab: read_staff(client, sid, tab) for tab in (APPOINTMENTS, FOLLOW_UPS)}
+    if sheet:
+        staff = {tab: read_staff(client, sid, tab) for tab in (APPOINTMENTS, FOLLOW_UPS)}
+    else:
+        # what the app already holds, as if read off the Sheet (row 0: nothing is written)
+        staff = {}
+        for tab in (APPOINTMENTS, FOLLOW_UPS):
+            staff[tab] = {}
+            for r in rows[tab]:
+                rid = str(r[0])
+                rec = known.get(rid)
+                snap = json.loads(rec.staff_json or "{}") if rec is not None else {}
+                vals = {k: (snap.get(k) or "") for k in KEYS[tab]}
+                if not vals["assigned"] and rec is not None and rec.assigned_to:
+                    vals["assigned"] = rec.assigned_to
+                staff[tab][rid] = dict(vals, row=0)
     # 0. what people typed on their own tabs -> as if typed on the main tabs
-    ptabs = _person_tabs(client, sid, team)
+    ptabs = _person_tabs(client, sid, team) if sheet else []
     pt = person_tabs_read(client, sid, ptabs, staff, known) if ptabs else {"grids": {}, "edits": 0, "copy": []}
     if pt["copy"]:
         out["person_tab_edits"] = copy_to_main(client, sid, staff, pt["copy"])
@@ -1897,6 +1953,8 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
     #     applied once), then the same road as edits typed on the board
     req: Dict[str, Any] = {"acks": []}
     try:
+        if not sheet:
+            raise _SheetOff()
         from app.services.programs import advisor_books as AB
         req = AB.requests_in(db, prog, client, staff, known, now)
         if req["copy"]:
@@ -1905,6 +1963,8 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
                 staff.setdefault(tab, {}).setdefault(rid, {})[k] = v
         if req["books"]:
             out["advisor_book_requests"] = {"accepted": req["accepted"], "rejected": req["rejected"]}
+    except _SheetOff:
+        pass
     except Exception as exc:                             # noqa: BLE001 - the board still syncs
         db.rollback()
         req = {"acks": []}                               # nothing acknowledged: they stay Pending
@@ -1913,7 +1973,7 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
     try:
         board = board_edits_in(db, org, staff, now)
         if board:
-            out["board_edits"] = copy_to_main(client, sid, staff, board)
+            out["board_edits"] = copy_to_main(client, sid, staff, board) if sheet else len(board)
     except Exception as exc:                             # noqa: BLE001 - the sheet's own edits still go in
         db.rollback()
         log.warning("team board edits not applied: %s", str(exc)[:300])
@@ -2173,7 +2233,7 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
             writes.append({"range": _rng(FOLLOW_UPS, "%s%d" % (res_col, cur["row"])), "values": [[text]]})
     out["booked"] = sum(1 for t in booking_results.values() if t.startswith("Booked"))
     # when the team last changed each row (a column the system owns, found by its header)
-    if stamped:
+    if stamped and sheet:
         from app.services.volt.sheets_export import central_serial
         for tab in (APPOINTMENTS, FOLLOW_UPS):
             rows_changed = [r for t, r in stamped if t == tab]
@@ -2189,9 +2249,15 @@ def team_pass(db: Session, prog, client, sid: str, rows: Dict[str, List[List[Any
                 for r in rows_changed:
                     writes.append({"range": _rng(tab, "%s%d" % (lu, r)), "values": [[central_serial(now)]]})
         out["stamped"] = len(stamped)
-    if writes:
+    if writes and sheet:
         client.spreadsheets().values().batchUpdate(
             spreadsheetId=sid, body={"valueInputOption": "RAW", "data": writes}).execute()
+    if not sheet:
+        cfg["paused"] = paused
+        _save_cfg(prog, cfg)
+        db.commit()
+        out["app_only"] = True
+        return out
     # 4. each person's own tab, from the main tabs as they are now
     if ptabs:
         try:
@@ -2414,8 +2480,17 @@ def sync(db: Session, prog, client=None) -> Dict[str, Any]:
     sid = sheet_id(prog)
     if not sid:
         return {"skipped": "no handoff sheet"}
-    client = client or api()
     org = prog.organization_id
+    if app_only(prog):
+        # The Sheet is off: the same rules run on what the app holds, and the
+        # Sheet is neither read nor written.
+        from app.models.program_models import HandoffSheetRow as _R
+        known_fu = [r for (r,) in db.query(_R.row_id).filter(_R.organization_id == org, _R.tab == FOLLOW_UPS).all()]
+        appts = appointment_rows(db, org)
+        fus = follow_up_rows(db, org, known_fu)
+        t = team_pass(db, prog, None, None, {APPOINTMENTS: appts, FOLLOW_UPS: [r for r in fus if r[1] is not None]})
+        return {"app_only": True, "team": t}
+    client = client or api()
     try:
         ensure_layout(db, prog, client, sid)
     except Exception as exc:                             # noqa: BLE001 - the data still goes in

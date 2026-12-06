@@ -87,7 +87,10 @@ def me(response: Response, db: Session = Depends(get_db), user: User = Depends(r
     prog, w = _ctx(db, user)
     cats = sales.categories(db, prog.organization_id)
     db.commit()
+    from app.services.bookit import system_contact as _SC
     return {"me": w.as_dict(), "live_for_team": core.is_live(prog),
+            "system_contacts": _SC.is_on(prog),          # Dec 6: advisors don't contact families on their own
+            "sheet_off": RS.app_only(prog),
             "team": core.team_names(db, prog.organization_id) if w.manager else None,
             "choices": {"outcomes": list(workflow.OUTCOMES), "sold": list(RS.SOLD_CHOICES),
                         "what_happened": list(RS.WHAT_HAPPENED), "times": list(RS.TIME_CHOICES),
@@ -1085,8 +1088,13 @@ def reassign(row_id: str, body: Body, db: Session = Depends(get_db), user: User 
 def _messaging(prog) -> Dict[str, Any]:
     c = core.cfg(prog)
     from app.services.programs import appointment_notifications as AN
+    from app.services.bookit import system_contact as SC
+    from app.services.programs import restland_sheet as _RS
+    sc = SC.settings(prog)
     return {"advisor_identity": bool(c.get("advisor_identity")), "noshow_recovery": bool(c.get("noshow_recovery")),
-            "noshow_delay_minutes": int(c.get("noshow_delay_minutes") or AN.NO_SHOW_DELAY_MINUTES)}
+            "noshow_delay_minutes": int(c.get("noshow_delay_minutes") or AN.NO_SHOW_DELAY_MINUTES),
+            "system_contacts": sc["on"], "system_contacts_cap": sc["daily_cap"],
+            "sheet_off_from": _RS.sheet_off_from(prog) or "", "sheet_off": _RS.app_only(prog)}
 
 
 @router.get("/messaging")
@@ -1127,7 +1135,41 @@ def put_messaging(body: Body, db: Session = Depends(get_db), user: User = Depend
         core.audit(db, prog.organization_id, w, "messaging", prog.id, "update", "noshow_delay_minutes",
                    c.get("noshow_delay_minutes"), m)
         c["noshow_delay_minutes"] = m
+    # Owner switches (Dec 6): the system contacts families; the day the Sheet stops.
+    if any(k in body.data for k in ("system_contacts", "system_contacts_cap", "sheet_off_from")):
+        _admin(w)
+    if "system_contacts" in body.data or "system_contacts_cap" in body.data:
+        sc = dict(c.get("system_contacts") or {})
+        if "system_contacts" in body.data:
+            core.audit(db, prog.organization_id, w, "messaging", prog.id, "update", "system_contacts",
+                       bool(sc.get("on")), bool(body.data["system_contacts"]))
+            sc["on"] = bool(body.data["system_contacts"])
+        if "system_contacts_cap" in body.data:
+            try:
+                cap = int(body.data["system_contacts_cap"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="The daily limit must be a number.")
+            if not 1 <= cap <= 200:
+                raise HTTPException(status_code=422, detail="Pick a daily limit between 1 and 200.")
+            core.audit(db, prog.organization_id, w, "messaging", prog.id, "update", "system_contacts_cap",
+                       sc.get("daily_cap"), cap)
+            sc["daily_cap"] = cap
+        c["system_contacts"] = sc
     core.save_cfg(db, prog, c)
+    if "sheet_off_from" in body.data:
+        import re as _re
+        from app.services.programs import restland_sheet as _RS
+        v = str(body.data["sheet_off_from"] or "").strip()
+        if v and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+            raise HTTPException(status_code=422, detail="Pick a date.")
+        hs = _RS._cfg(prog)
+        core.audit(db, prog.organization_id, w, "messaging", prog.id, "update", "sheet_off_from",
+                   hs.get("off_from"), v or None)
+        if v:
+            hs["off_from"] = v
+        else:
+            hs.pop("off_from", None)
+        _RS._save_cfg(prog, hs)
     db.commit()
     return _messaging(prog)
 
