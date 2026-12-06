@@ -373,3 +373,54 @@
   .bk-qabar { display: grid; grid-template-columns: 1fr 1fr; }
   .bk .bk-btn.bk-qa { min-height: 44px; width: 100%; }
 }
+
+/* ── case file workspaces (Dec 6) ── */
+.bk-panel.wide { width: min(1240px, 96vw); }
+.bk-ws-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.bk-ws-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink2); font-size: 14px; }
+.bk-ws-ctx svg { width: 15px; height: 15px; }
+.bk-ws-ctx .sep, .bk-savestate .sep { color: var(--line2); margin: 0 4px; }
+.bk-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line2); margin-bottom: 14px; overflow-x: auto; }
+.bk-tabs button { border: 0; background: none; padding: 9px 16px; border-radius: 8px 8px 0 0; color: var(--ink2); font-weight: 600; white-space: nowrap; }
+.bk-tabs button.on { background: var(--forest); color: #fff; }
+.bk-ws-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.bk-ws-grid > div { display: grid; gap: 14px; }
+.bk-ws-grid .bk-card, .bk-ws .bk-card { margin-bottom: 0; }
+.bk-ws-wide { grid-column: 1 / -1; }
+.bk-ws .bk-card h2 svg, .bk-panel .bk-card h2 svg { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; }
+@media (max-width: 1000px) { .bk-ws-grid { grid-template-columns: 1fr; } }
+.bk-chips { border: 0; padding: 0; margin: 4px 0 10px; display: flex; flex-wrap: wrap; gap: 8px; }
+.bk-chips legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; padding: 0; }
+.bk-chips label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13.5px; min-height: 36px; background: #fff; }
+.bk-chips label.on { background: var(--forest); color: #fff; border-color: var(--forest); }
+.bk-chips label input { position: absolute; opacity: 0; pointer-events: none; }
+.bk-chips label:focus-within { outline: 3px solid var(--gold); outline-offset: 2px; }
+.bk-chips svg { width: 14px; height: 14px; }
+.bk-sys { display: block; padding: 10px 12px; border-radius: 10px; background: var(--emerald-s); border: 1px solid var(--mint); }
+.bk-sys.bad { background: #FBEDEC; border-color: #E8C9C6; }
+.bk-sys.warn { background: var(--gold-s); border-color: #EBD9B4; }
+.bk-sysbox small { display: block; margin-top: 6px; color: var(--ink3); }
+.bk-savestate { color: var(--ink2); font-size: 13px; margin-right: auto; }
+.bk-unsaved { color: var(--gold); font-weight: 600; font-size: 13px; }
+.bk-foot-note { color: var(--ink2); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+.bk-foot-note svg { width: 15px; height: 15px; }
+.bk-act { padding: 8px 0; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
+.bk-act > span { font-size: 12.5px; }
+.bk-edit { margin-top: 12px; background: var(--gold-s); border-color: #EBD9B4; }
+.bk-cov td { vertical-align: top; }
+.bk-pill.ok { background: var(--emerald-s); color: var(--ok); } .bk-pill.gold { background: var(--warn-s); color: var(--warn); }
+.bk-pill.info { background: #E6F0F5; color: var(--info); } .bk-pill.err { background: #FBEDEC; color: var(--err); }
+.bk-note.warn { background: var(--warn-s); border-color: #EBD9B4; }
+.bk-field .req { color: var(--err); }
+.bk-upd { margin-bottom: 12px; }
+.bk-fucards { display: grid; gap: 10px; }
+.bk-fucard { text-align: left; background: #fff; border: 1px solid var(--cardline); border-radius: 12px; padding: 12px 14px; display: grid; gap: 4px; color: var(--ink); font-size: 14px; }
+.bk-fucard:hover { border-color: var(--emerald-i); }
+.bk-fucard.on { border: 2px solid var(--forest); background: #F6FAF6; }
+.bk-fucard .top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 16px; }
+.bk-fucard .top b { margin-right: auto; font-family: var(--serif); font-size: 18px; }
+.bk-fucard > div:not(.top) { display: flex; gap: 6px; align-items: flex-start; }
+.bk-fucard svg { width: 15px; height: 15px; flex: 0 0 15px; margin-top: 3px; color: var(--ink3); }
+@media (max-width: 760px) { .bk-panel.wide { width: 100vw; } .bk-tabs button { padding: 9px 10px; } }
+.bk-line svg, .bk-card .bk-line svg { width: 16px; height: 16px; vertical-align: -3px; }
+.bk-upd { padding-bottom: 12px; border-bottom: 1px solid var(--line); }

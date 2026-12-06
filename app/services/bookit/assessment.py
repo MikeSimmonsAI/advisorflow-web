@@ -16,12 +16,13 @@ enhancement directive, sections 1, 8 and 9).
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.bookit_models import (ASSESS_PRODUCT_LABELS, ASSESS_PRODUCTS, ASSESS_STATUS_LABELS,
+from app.models.bookit_models import (ASSESS_ALL, ASSESS_OPTIONAL, ASSESS_PRODUCT_LABELS, ASSESS_PRODUCTS, ASSESS_STATUS_LABELS,
                                       ASSESS_STATUSES, OPP_STATUSES, PRIORITIES, PTA_ASSESS, BookitAssessment,
                                       BookitOpportunity, BookitSale, BookitSaleLine)
 from app.services.bookit.core import MANAGEMENT, BookitError, Who, audit, cfg, notify, save_cfg
@@ -33,7 +34,8 @@ OPP_LABELS = dict(ASSESS_PRODUCT_LABELS, spaces="Additional cemetery spaces")
 
 def options() -> Dict[str, Any]:
     """Every dropdown the screens and the sheet need, from one place."""
-    return {"products": [{"key": k, "label": ASSESS_PRODUCT_LABELS[k]} for k in ASSESS_PRODUCTS],
+    return {"products": [{"key": k, "label": ASSESS_PRODUCT_LABELS[k], "optional": k in ASSESS_OPTIONAL}
+                         for k in ASSESS_ALL],
             "statuses": [{"key": k, "label": ASSESS_STATUS_LABELS[k]} for k in ASSESS_STATUSES],
             "pta": [{"key": k, "label": k.replace("_", " ").capitalize()} for k in PTA_ASSESS],
             "opportunity_statuses": list(OPP_STATUSES), "priorities": list(PRIORITIES)}
@@ -70,14 +72,18 @@ def _text(v, n: int) -> Optional[str]:
     return (str(v).strip()[:n] or None) if v not in (None, "") else None
 
 
+NEED_FIELDS = (("evidence", 300), ("verified_on", 10), ("about", 120), ("decision", 120), ("reason_waiting", 500),
+               ("quote_ref", 120), ("next_action", 300), ("next_on", 10), ("resolved_reason", 300))
+
+
 def _products(raw: Any, have: Dict[str, Any]) -> Dict[str, Any]:
-    out = {k: dict(have.get(k) or {}) for k in ASSESS_PRODUCTS}
+    out = {k: dict(have.get(k) or {}) for k in ASSESS_ALL}
     if raw is None:
         return out
     if not isinstance(raw, dict):
         raise BookitError("Products must be a list of product answers.")
     for k, row in raw.items():
-        if k not in ASSESS_PRODUCTS:
+        if k not in ASSESS_ALL:
             raise BookitError("Unknown product: %s" % k)
         row = row or {}
         cur = out[k]
@@ -93,9 +99,16 @@ def _products(raw: Any, have: Dict[str, Any]) -> Dict[str, Any]:
             if c is not None and c < 0:
                 raise BookitError("%s estimated value can't be negative." % ASSESS_PRODUCT_LABELS[k])
             cur["value_cents"] = c
-        for f, n in (("details", 500), ("notes", 1000)):
+        for f, n in (("details", 500), ("notes", 1000)) + NEED_FIELDS:
             if f in row:
                 cur[f] = _text(row[f], n)
+        for f in ("verified_on", "next_on"):
+            if cur.get(f) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cur[f]):
+                raise BookitError("%s: pick a date." % ASSESS_PRODUCT_LABELS[k])
+        if "open" in row:
+            cur["open"] = bool(row["open"])
+            if not cur["open"] and not cur.get("resolved_reason"):
+                raise BookitError("%s: say why the need is resolved." % ASSESS_PRODUCT_LABELS[k])
         if "follow_up" in row:
             cur["follow_up"] = bool(row["follow_up"])
     return out
@@ -108,7 +121,7 @@ def to_dict(a: Optional[BookitAssessment]) -> Optional[Dict[str, Any]]:
     return {"id": a.id, "appointment_id": a.appointment_id, "lead_id": a.lead_id, "advisor": a.advisor,
             "status": a.status, "spaces_owned": a.spaces_owned, "spaces_occupied": a.spaces_occupied,
             "spaces_available": a.spaces_available, "spaces_needed": a.spaces_needed,
-            "products": {k: dict(prods.get(k) or {}, label=ASSESS_PRODUCT_LABELS[k]) for k in ASSESS_PRODUCTS},
+            "products": {k: dict(prods.get(k) or {}, label=ASSESS_PRODUCT_LABELS[k]) for k in ASSESS_ALL},
             "pta_status": a.pta_status, "pta_completed_on": a.pta_completed_on.isoformat() if a.pta_completed_on else None,
             "next_action": a.next_action, "follow_up_on": a.follow_up_on.isoformat() if a.follow_up_on else None,
             "notes": a.notes, "version": a.version,
@@ -193,7 +206,7 @@ def save(db: Session, prog, w: Who, appointment_id: str, lead_id: Optional[str],
                   "next_action", "follow_up_on", "notes"):
             if old.get(k) != new.get(k):
                 audit(db, org, w, "assessment", a.id, "update", k, old.get(k), new.get(k))
-        for k in ASSESS_PRODUCTS:
+        for k in ASSESS_ALL:
             o = {x: y for x, y in (old["products"].get(k) or {}).items() if x != "label"}
             n = {x: y for x, y in (new["products"].get(k) or {}).items() if x != "label"}
             if o != n:
@@ -222,9 +235,9 @@ def _sync_paperwork(db, org, w, a) -> None:
 def _opportunities_from(db: Session, org: str, w: Who, a: BookitAssessment) -> List[BookitOpportunity]:
     prods = json.loads(a.products_json or "{}")
     wanted = []
-    for k in ASSESS_PRODUCTS:
+    for k in ASSESS_ALL:
         row = prods.get(k) or {}
-        if row.get("status") in OPEN_NEEDS:
+        if row.get("status") in OPEN_NEEDS and row.get("open", True):
             wanted.append((k, row.get("quantity"), row.get("value_cents"), row.get("notes")))
     if a.spaces_needed:
         wanted.append(("spaces", a.spaces_needed, None, None))

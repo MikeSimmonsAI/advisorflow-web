@@ -140,6 +140,22 @@ class BookitPaperwork(Base):
     pta_notes = Column(Text, nullable=True)
     ppg_status = Column(String, nullable=False, default="not_provided")
     ppg_on = Column(Date, nullable=True)
+    # Dec 6 case file: evidence, how the guide went out, and mailing that is
+    # only "mailed" once someone confirms it actually went
+    pta_scope = Column(String, nullable=True)
+    pta_verified_by = Column(String, nullable=True)
+    pta_verified_on = Column(Date, nullable=True)
+    ppg_channel = Column(String, nullable=True)          # in_person | emailed | mailed | requested
+    ppg_recipient = Column(String, nullable=True)
+    ppg_by = Column(String, nullable=True)
+    mail_status = Column(String, nullable=True)          # requested | queued | mailed | blocked | cancelled
+    mail_address = Column(String, nullable=True)
+    mail_recipient = Column(String, nullable=True)
+    mail_requested_at = Column(DateTime, nullable=True)
+    mail_requested_by = Column(String, nullable=True)
+    mail_done_at = Column(DateTime, nullable=True)
+    mail_done_by = Column(String, nullable=True)
+    mail_note = Column(String, nullable=True)
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -322,11 +338,20 @@ class BookitCategory(Base):
 # ── Family Needs Assessment, opportunities, production approval (Dec 5) ──────
 
 ASSESS_PRODUCTS = ("vault", "memorial", "memorial_additions", "opening_closing", "paf", "travel")
-ASSESS_PRODUCT_LABELS = {"vault": "Vault", "memorial": "Memorial", "memorial_additions": "Memorial additions",
-                         "opening_closing": "Opening and Closing (O/C)", "paf": "PAF", "travel": "Travel"}
-ASSESS_STATUSES = ("already_has", "needed", "partial", "not_applicable", "declined", "unknown")
-ASSESS_STATUS_LABELS = {"already_has": "Already has", "needed": "Needed", "partial": "Partial",
-                        "not_applicable": "Not applicable", "declined": "Declined", "unknown": "Unknown"}
+# Dec 6 case file: more categories, optional (an assessment completes on the six above)
+ASSESS_OPTIONAL = ("space", "funeral", "cremation", "other")
+ASSESS_ALL = ("space",) + ASSESS_PRODUCTS + ("funeral", "cremation", "other")
+ASSESS_PRODUCT_LABELS = {"vault": "Vault", "memorial": "Memorial / marker", "memorial_additions": "Memorial additions",
+                         "opening_closing": "Opening and Closing (O/C)", "paf": "PAF", "travel": "Travel",
+                         "space": "Cemetery space", "funeral": "Funeral arrangements",
+                         "cremation": "Cremation arrangements", "other": "Other"}
+# "already_has" = confirmed on file. Not seeing it in BookIT never means "needed".
+ASSESS_STATUSES = ("already_has", "customer_reported", "needed", "partial", "needs_verification", "unknown",
+                   "not_applicable", "declined")
+ASSESS_STATUS_LABELS = {"already_has": "Confirmed on file", "customer_reported": "Customer says they have it",
+                        "needed": "Confirmed needed", "partial": "Partly covered",
+                        "needs_verification": "Needs verification", "unknown": "Unknown",
+                        "not_applicable": "Not applicable", "declined": "Declined"}
 PTA_ASSESS = ("completed", "pending", "declined", "not_applicable")
 OPP_STATUSES = ("identified", "follow_up_required", "appointment_scheduled", "proposal_discussed",
                 "pending_decision", "sold", "declined", "closed")
@@ -395,3 +420,54 @@ class BookitOpportunity(Base):
     updated_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ── Dec 6 case file: appointment reviews and follow-up updates ──────────────
+
+INTERACTION_KINDS = ("appointment_review", "follow_up")
+CONTACT_RESULTS = ("Spoke with customer/family", "Inbound response received", "Left voicemail", "No answer",
+                   "Wrong number", "Contact details updated", "Attempt failed", "Other - explain in notes")
+TOPICS = ("File review", "Existing arrangements", "Opening and closing", "Cemetery space", "Funeral/cremation",
+          "Memorial", "Pricing/payment questions", "Permission to access", "Planning guide", "Appointment",
+          "Service/maintenance request", "Bereavement/immediate need", "Other")
+FAMILY_DECISIONS = ("Needs information", "Needs clarification", "Considering options", "Not ready",
+                    "Requested later contact", "Ready to schedule", "Ready to discuss purchase", "Declined this item",
+                    "No further contact requested", "No decision yet", "Other")
+NEXT_ACTIONS = ("System answers/clarifies question", "System provides verified information",
+                "System follows up on pricing/options", "System offers appointment options",
+                "Book/reschedule appointment", "Follow up on agreed date", "Request paperwork/signature",
+                "Queue planning guide/document delivery", "Verify customer information", "Resolve need",
+                "Close task with reason", "Escalate for staff action", "Other")
+SYSTEM_STATES = ("awaiting_details", "needs_clarification", "submitted", "scheduled", "sent", "failed",
+                 "no_message")
+OFFICIAL_STATES = ("not_submitted", "pending", "confirmed", "failed")
+
+
+class BookitInteraction(Base):
+    """One dated appointment review or follow-up update. Never overwritten
+    once submitted: a correction is a new row pointing at the one it fixes.
+    `data_json` holds the structured fields and the advisor's narrative
+    (internal - stored as data, never as instructions)."""
+    __tablename__ = "bookit_interactions"
+
+    id = Column(String, primary_key=True, default=_uuid)
+    organization_id = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=False)                               # INTERACTION_KINDS
+    lead_id = Column(String, nullable=True, index=True)                 # the family record
+    appointment_id = Column(String, nullable=True, index=True)          # BookingLink id
+    follow_up_id = Column(String, nullable=True, index=True)            # FU-<conversation id>
+    advisor = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="draft")            # draft | submitted
+    version = Column(Integer, nullable=False, default=1)
+    data_json = Column(Text, nullable=True)
+    supersedes_id = Column(String, nullable=True)
+    system_state = Column(String, nullable=True)                        # SYSTEM_STATES
+    system_detail = Column(String, nullable=True)
+    official_state = Column(String, nullable=False, default="not_submitted")
+    official_by = Column(String, nullable=True)
+    official_at = Column(DateTime, nullable=True)
+    created_by = Column(String, nullable=True)
+    created_by_user = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    submitted_at = Column(DateTime, nullable=True)
