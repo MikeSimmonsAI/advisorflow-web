@@ -259,6 +259,10 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
     if d.pta_status or d.ppg_status:
         set_paperwork(db, org, w, b.lead_id, {"pta_status": d.pta_status, "ppg_status": d.ppg_status},
                       appointment_id=appointment_id)
+    # Owner, Dec 6: a No-Show has to say what was tried, so a real no-show can
+    # be told from one nobody followed up on.
+    if "outcome" in body and d.outcome == "No-Show" and not d.contact_attempt:
+        raise BookitError("Before marking No-Show, say what you tried (called, voicemail, texted...).")
     # Outcome / Sold? / notes -> the sheet and the app (one road)
     if closing or "outcome" in body:
         if d.outcome:

@@ -18,7 +18,7 @@ const ADVISOR_NAV = [
   ['', 'My Day'], ['appointments', 'Appointments'], ['calendar', 'Calendar'], ['follow-ups', 'Follow-Ups'],
   ['families', 'My Families'], ['evo6', 'File Review 6 Block'], ['add-leads', 'At-Need 6 Block'],
   ['service', 'Service Requests'], ['sales', 'Sales & Revenue'], ['performance', 'Performance'],
-  ['notifications', 'Notifications'], ['availability', 'My Availability'], ['profile', 'My Profile'],
+  ['checkup', 'My Check-up'], ['notifications', 'Notifications'], ['availability', 'My Availability'], ['profile', 'My Profile'],
 ]
 // Operations: management only (owner, Nov 26: the 6 Blocks belong with the advisor's own work).
 const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Team Scorecards'], ['command', 'Management']]
@@ -26,7 +26,7 @@ const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Team Scorecards'], ['com
 // the one thing they change is moving an appointment to someone else.
 const SUP_NAV = [['', 'Team Scorecards'], ['appointments', 'Appointments'], ['calendar', 'Calendar'], ['follow-ups', 'Follow-Ups'],
   ['families', 'Families'], ['evo6', 'File Review 6 Block'], ['add-leads', 'At-Need 6 Block'], ['service', 'Service Requests'],
-  ['sales', 'Sales & Revenue'], ['performance', 'Performance'], ['notifications', 'Notifications']]
+  ['sales', 'Sales & Revenue'], ['performance', 'Performance'], ['checkup', 'Check-up'], ['notifications', 'Notifications']]
 const OPS_SUP = [['advisors', 'Team'], ['command', 'Management']]
 // Management is one menu item; its four screens are tabs inside it.
 const MANAGEMENT = [['command', 'Command Center'], ['team', 'Advisor Management'], ['audit', 'Activity Audit'], ['settings', 'Settings']]
@@ -44,6 +44,7 @@ const HEADINGS = {
   profile: ['My Profile', 'Your account', 'Your account'],
   availability: ['My Availability', 'Your hours, days off and visit types', 'Hours, days off and visit types'],
   advisors: ['Team', 'Advisors and their work', 'Advisors and their work'],
+  checkup: ['Check-up', 'Were your no-shows real, and did you follow up?', 'Were the no-shows real, and did we follow up?'],
   'my-team': ['Team Scorecards', 'Your team first, then everyone', 'Every team and the company'],
   'add-leads': ['At-Need 6 Block', 'At-need families', 'At-need families'],
   service: ['Service Requests', 'Family requests', 'Family requests'],
@@ -164,6 +165,7 @@ export default function BookitApp() {
                 <Route path="notifications" element={<S.Notifications onRead={() => setUnread(0)} />} />
                 <Route path="profile" element={<S.Profile />} />
                 <Route path="availability" element={<S.Availability />} />
+                <Route path="checkup" element={<S.Checkup />} />
                 {me.me.manager && <Route path="advisors" element={<S.Advisors />} />}
                 {me.me.manager && <Route path="my-team" element={<S.Scorecards />} />}
                 {me.me.manager && <Route path="command" element={<S.Command />} />}

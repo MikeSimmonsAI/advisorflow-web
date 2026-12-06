@@ -1541,6 +1541,52 @@ export function Scorecards() {
   )
 }
 
+
+// Check-up (owner, Dec 6): were the no-shows real, and did we follow up?
+// Sorted on the server from the outcome, the advisor's notes and the
+// family's own messages. Advisors see their own; supervisors see everyone.
+const VISIT_COLS = [['v_missed', 'We may have missed them'], ['v_not_real', 'Not a real no-show'], ['v_no_proof', 'No-Show, nothing says what was tried'],
+  ['v_never', 'Outcome never recorded'], ['v_real', 'Real no-show']]
+const FU_COLS = [['f_unanswered', 'Family replied, nobody answered'], ['f_no_attempt', 'No attempt recorded'], ['f_unfinished', 'Tried, not finished'],
+  ['f_handled', 'Says already handled'], ['f_care', 'Passed away / asked to stop']]
+export function Checkup() {
+  const { me, refresh } = useBk()
+  const [who, setWho] = useState('')
+  const [d] = useData(R + '/checkup' + (who ? '?person=' + encodeURIComponent(who) : ''), [who])
+  const [open, setOpen] = useState(null)
+  const [kind, setKind] = useState('')
+  if (!d) return <div className="bk-card"><Skeleton rows={8} /></div>
+  const visits = d.visits.filter(v => !kind || 'v_' + v.kind === kind)
+  const fus = d.follow_ups.filter(f => !kind || 'f_' + f.kind === kind)
+  const bad = k => ['v_missed', 'f_unanswered', 'f_care'].includes(k)
+  return (
+    <div>
+      {me.me.manager && <Toolbar><select value={who} onChange={e => { setWho(e.target.value); setKind('') }} aria-label="Advisor">
+        <option value="">Everyone</option>{(me.team || []).map(n => <option key={n}>{n}</option>)}</select>
+        {kind && <button className="bk-btn" onClick={() => setKind('')}>Show all</button>}</Toolbar>}
+      <div className="bk-card"><h2>By advisor<small>checked {fmtStamp(d.checked_at)}</small></h2>
+        <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>Advisor</th>
+          {VISIT_COLS.map(([k, l]) => <th key={k}>{l}</th>)}{FU_COLS.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
+          <tbody>{d.by_advisor.map(r => <tr key={r.advisor}><td><b>{r.advisor}</b></td>
+            {[...VISIT_COLS, ...FU_COLS].map(([k]) => <td key={k} className={r[k] ? 'click' : ''} onClick={() => r[k] && (setKind(k), me.me.manager && r.advisor !== 'Not assigned' && setWho(r.advisor))}>
+              {r[k] ? <span className={'bk-pill' + (bad(k) ? ' err' : '')}>{r[k]}</span> : '—'}</td>)}</tr>)}</tbody></table></div>
+        <p className="faint">Fine and not listed: {num(d.fine.showed)} visits marked Showed, {num(d.fine.followed_up)} follow-ups done or booked. Click a number to see those families.</p></div>
+      <section className="bk-card"><h2>Visits<small>{num(visits.length)}</small></h2>
+        {visits.length === 0 ? <Empty>Nothing to fix.</Empty> : <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>What it is</th><th>Family</th><th>Visit</th><th>Advisor</th><th>Why</th><th>What to do</th></tr></thead>
+          <tbody>{visits.map(v => <tr key={v.id} className="click" onClick={() => setOpen({ t: 'a', id: v.id })}>
+            <td><span className={'bk-pill' + (v.kind === 'missed' ? ' err' : '')}>{v.label}</span></td><td><b>{v.family}</b></td>
+            <td>{fmtDate(v.date)} · {fmtTime(v.time)}</td><td>{v.advisor || 'Not assigned'}</td><td className="faint">{v.why}</td><td>{v.todo}</td></tr>)}</tbody></table></div>}</section>
+      <section className="bk-card"><h2>Follow-ups not finished<small>{num(fus.length)}</small></h2>
+        {fus.length === 0 ? <Empty>Nothing to fix.</Empty> : <div className="bk-scroll"><table className="bk-compact"><thead><tr><th>What it is</th><th>Family</th><th>Added</th><th>Advisor</th><th>Why</th><th>What to do</th></tr></thead>
+          <tbody>{fus.map(f => <tr key={f.id} className="click" onClick={() => setOpen({ t: 'f', id: f.id })}>
+            <td><span className={'bk-pill' + (['unanswered', 'care'].includes(f.kind) ? ' err' : '')}>{f.label}</span></td><td><b>{f.family}</b></td>
+            <td>{fmtDate(f.added)}</td><td>{f.advisor || 'Not assigned'}</td><td className="faint">{f.why}</td><td>{f.todo}</td></tr>)}</tbody></table></div>}</section>
+      {open?.t === 'a' && <AppointmentPanel id={open.id} onClose={() => { setOpen(null); refresh() }} />}
+      {open?.t === 'f' && <FollowUpPanel id={open.id} onClose={() => { setOpen(null); refresh() }} />}
+    </div>
+  )
+}
+
 // ── Performance ─────────────────────────────────────────────────────────────
 
 const RANGES = [['today', 'Today'], ['yesterday', 'Yesterday'], ['this_week', 'This week'], ['last_week', 'Last week'], ['this_month', 'This month'],
