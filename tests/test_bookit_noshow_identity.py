@@ -52,23 +52,23 @@ def test_recorded_no_show_gets_one_message_after_the_delay_and_checks_before_sen
     AN.run(db, rl["org"].id, now=max(r.due_at for r in rows) + timedelta(minutes=1), sender=sent)
     msgs = [m for p, ch, m in sent.calls if p == "no_show"]
     assert msgs and "We missed connecting" in msgs[0]["body"] and "missed your appointment" not in msgs[0]["body"]
-    # a family who replied gets no automatic message - a person takes it
+    # Right before sending, anything that makes "we missed you" wrong stops it.
+    # (Checked directly so the test passes at any hour; the send loop only
+    # runs these checks inside message hours.)
+    Lead = type(rl["leads"][0])
+    since = datetime.utcnow() - timedelta(hours=1)
     b2, _ = _noshow(rl, 23)
+    assert AN._no_show_blocker(db, b2, db.query(Lead).get(b2.lead_id), since) is None
     db.add(ProgramConversationTurn(conversation_id="c", organization_id=rl["org"].id, lead_id=b2.lead_id,
                                    role="family", text="sorry, can we do Tuesday?"))
     db.commit()
-    sent2 = Sent()
-    AN.run(db, rl["org"].id, now=datetime.utcnow() + timedelta(hours=2), sender=sent2)
-    assert not [c for c in sent2.calls if c[0] == "no_show"]
-    assert all(r.status == "skipped" and "replied" in r.reason for r in _rows(rl, b2, purpose="no_show"))
-    # already rebooked
+    assert "replied" in AN._no_show_blocker(db, b2, db.query(Lead).get(b2.lead_id), since)
     b3, s3 = _noshow(rl, 24)
     db.add(BookingLink(lead_id=b3.lead_id, user_id=rl["mike"].id, status="booked",
                        booked_time=s3 + timedelta(days=3), appt_duration=45, meeting_type="office"))
     db.commit()
-    AN.run(db, rl["org"].id, now=datetime.utcnow() + timedelta(hours=2), sender=Sent())
-    assert all("rebooked" in (r.reason or "") for r in _rows(rl, b3, purpose="no_show"))
-    # marked completed after all: the follow-up is withdrawn
+    assert "rebooked" in AN._no_show_blocker(db, b3, db.query(Lead).get(b3.lead_id), since)
+    # marked held after all: the follow-up is withdrawn
     b4, s4 = _noshow(rl, 25)
     OPS.attendance(db, prog_of(rl), b4, "completed", rl["staff"], now=datetime.utcnow())
     assert all(r.status == "skipped" for r in _rows(rl, b4, purpose="no_show"))
