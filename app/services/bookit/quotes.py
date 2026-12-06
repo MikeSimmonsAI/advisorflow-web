@@ -132,6 +132,7 @@ def open_for_family(db: Session, prog, lead_id: str) -> List[Dict[str, Any]]:
     for q in rows:
         v = item_view(db, prog.organization_id, q.appointment_id, q.item)
         v["appointment_id"] = q.appointment_id
+        v["has"] = _has_now(db, prog.organization_id, q.appointment_id, q.item)
         out.append(v)
     return out
 
@@ -230,9 +231,26 @@ def save(db: Session, prog, w: Who, appt: str, item: str, body: Dict[str, Any]) 
         raise BookitError("Assigned advisor: only management can assign someone else.", 403, field="assigned_advisor")
     gaps = missing(v)
     state = "draft" if gaps else "saved"
-    if cur is not None and all(getattr(cur, k) == v[k] for k in COMPARE) and cur.state == state:
-        return {"item": item_view(db, org, appt, item), "unchanged": True, "missing": [m for _, m in gaps],
-                "fields": {f: m for f, m in gaps}, "results": ["Nothing changed."]}
+    label = ASSESS_PRODUCT_LABELS[item]
+    lines: List[str] = []
+    # Ownership staged in the drawer is saved with Save details (and only then).
+    has_out = _has_now(db, org, appt, item)
+    if "has" in body and (body.get("has") or None) != has_out:
+        from app.services.bookit import assessment as AS
+        r = AS.save(db, prog, w, appt, b.lead_id, owner, {"products": {item: {"has": body.get("has") or None}},
+                                                        "version": body.get("assessment_version")})
+        has_out = (r["assessment"]["products"].get(item) or {}).get("has")
+        lines.append("Does the family have this: %s." % {"yes": "Yes", "no": "No", "na": "Not applicable"}.get(has_out, "not answered"))
+    quote_same = cur is not None and all(getattr(cur, k) == v[k] for k in COMPARE) and cur.state == state
+    if quote_same or (cur is None and v["offered"] is None):
+        db.commit()
+        out = item_view(db, org, appt, item)
+        out["has"] = has_out
+        done = ["%s details saved %s by %s." % (label, ct_label(datetime.utcnow()), w.name or w.user_name)] + lines \
+            if lines else ["Nothing changed."]
+        return {"item": out, "unchanged": not lines, "saved": "saved", "missing": [m for _, m in gaps] if cur else [],
+                "fields": {f: m for f, m in gaps} if cur else {}, "results": done,
+                "assessment_version": _assess_version(db, org, appt)}
     if cur is not None and cur.state == "draft":
         q, action = cur, "corrected"                             # a draft is corrected in place
     else:
@@ -252,9 +270,8 @@ def save(db: Session, prog, w: Who, appt: str, item: str, body: Dict[str, Any]) 
     audit(db, org, w, "quote", q.id, action, item, cur.id if cur else None,
           json.dumps({k: (str(v[k]) if v[k] is not None else None) for k in COMPARE})[:4000],
           lead_id=b.lead_id)
-    label = ASSESS_PRODUCT_LABELS[item]
     lines = ["%s details saved %s by %s%s." % (label, ct_label(datetime.utcnow()), w.name or w.user_name,
-                                                " as a draft" if state == "draft" else "")]
+                                                " as a draft" if state == "draft" else "")] + lines
     if state == "draft" and v["offered"] is not None:
         lines.append("To finish: " + " ".join(m for _, m in gaps))
     sale = None
@@ -264,9 +281,23 @@ def save(db: Session, prog, w: Who, appt: str, item: str, body: Dict[str, Any]) 
     if state == "saved" and v["outcome"] in ("no", "pending") and v["follow_up_on"]:
         lines.append(_follow_up(db, prog, w, appt, q, label))
     db.commit()
-    return {"item": item_view(db, org, appt, item), "saved": state, "action": action, "results": lines,
+    out = item_view(db, org, appt, item)
+    out["has"] = has_out
+    return {"item": out, "saved": state, "action": action, "results": lines,
             "missing": [m for _, m in gaps], "fields": {f: m for f, m in gaps},
-            "sale": sale}
+            "sale": sale, "assessment_version": _assess_version(db, org, appt)}
+
+
+def _has_now(db: Session, org: str, appt: str, item: str) -> Optional[str]:
+    from app.services.bookit import assessment as AS
+    a = AS.get(db, org, appt)
+    return ((json.loads(a.products_json or "{}").get(item) or {}).get("has")) if a else None
+
+
+def _assess_version(db: Session, org: str, appt: str) -> Optional[int]:
+    from app.services.bookit import assessment as AS
+    a = AS.get(db, org, appt)
+    return a.version if a else None
 
 
 def _sale(db: Session, prog, w: Who, b, q: BookitQuote, label: str):
@@ -305,12 +336,15 @@ def _follow_up(db: Session, prog, w: Who, appt: str, q: BookitQuote, label: str)
         return "Follow-up not scheduled: this appointment isn't linked to a family record."
     conv = S.conversation_for(db, lead)
     if conv.state == "human" and conv.next_followup_at is not None:
+        # One follow-up per family: this quote joins the open one.
         q.follow_up_id = "FU-" + conv.id
-        return "The family already has a follow-up (%s); this quote is on it. No second follow-up was made." \
+        msg = "The family already has a follow-up (%s); this quote is on it. No second follow-up was made." \
             % ct_label(conv.next_followup_at)
+        return msg + " " + quick.assign_follow_up(db, prog, w, q.follow_up_id, q.assigned_advisor)
     try:
         r = quick.schedule_follow_up(db, prog, w, appt, q.follow_up_on.isoformat(),
-                                     "%s quote: %s" % (label, q.offer_name or "follow up"))
+                                     "%s quote: %s" % (label, q.offer_name or "follow up"),
+                                     assign_to=q.assigned_advisor)
         q.follow_up_id = r.get("follow_up_id")
         return "Follow-up put on %s's list for %s (time not specified). No message goes to the family." % (
             r.get("assigned") or "the advisor", q.follow_up_on.strftime("%b %-d, %Y"))

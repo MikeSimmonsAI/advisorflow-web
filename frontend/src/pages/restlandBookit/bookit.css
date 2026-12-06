@@ -566,3 +566,9 @@
   .bk-hn td.qs { grid-column: 1; } .bk-hn td:last-child { grid-column: 2; grid-row: 1; }
   .bk-qd { width: 100vw; } .bk-qd-q > span { min-width: 0; width: 100%; } .bk-qd-body { padding: 12px 14px 18px; }
 }
+.bk-flash { font-size: 12.5px; color: var(--forest); min-width: 62px; }
+.bk-qd > footer { align-items: center; } .bk-qd-hint { margin-right: auto; padding: 0 !important; }
+.bk-gen h2 small { font-weight: 400; color: var(--ink2); font-size: 14px; }
+.bk-earlier { margin-top: 8px; } .bk-earlier summary { cursor: pointer; color: var(--ink2); font-size: 14px; }
+.bk-qd { height: 100dvh; } .bk-qd-body { padding-bottom: 28px; min-height: 0; }
+@media (max-width: 700px) { .bk-qd > footer { flex-wrap: wrap; } .bk-qd-hint { width: 100%; } }

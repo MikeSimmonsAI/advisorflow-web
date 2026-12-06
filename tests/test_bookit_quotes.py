@@ -131,3 +131,50 @@ def test_review_submits_on_item_details_alone_and_old_review_text_is_kept(setter
                 {"data": {"arrangements_reviewed": "Old style", "decision": "Not ready", "general_notes": "Visit note"},
                  "submit": True, "submit_key": "k2"})
     assert r2["record"]["data"]["arrangements_reviewed"] == "Old style" and r2["record"]["data"]["general_notes"] == "Visit note"
+
+
+def test_assigned_advisor_gets_the_quote_follow_up_and_advisors_cannot_assign_others(setter, sample_advisor):
+    from app.models.program_models import HandoffSheetRow
+    from tests.test_restland_bookit import _U, _live
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    w = _mgr()
+    owner = db.query(HandoffSheetRow).filter_by(organization_id=org.id, row_id=other.id).one().assigned_to
+    pick = "Ann" if owner != "Ann" else "Bob"
+    r = quotes.save(db, prog, w, other.id, "vault", dict(_unsold(), assigned_advisor=pick))
+    fu = r["item"]["quote"]["follow_up_id"]
+    if fu:                                                   # scheduled (no visit booked ahead)
+        rec = db.query(HandoffSheetRow).filter_by(organization_id=org.id, row_id=fu).one()
+        assert rec.assigned_to == pick
+        # a second quote for the same family reuses that follow-up (no duplicate)
+        r2 = quotes.save(db, prog, w, other.id, "travel", dict(_unsold(), offer_name="Travel", assigned_advisor=pick))
+        assert r2["item"]["quote"]["follow_up_id"] == fu
+        assert db.query(HandoffSheetRow).filter(HandoffSheetRow.organization_id == org.id,
+                                                HandoffSheetRow.row_id.like("FU-%"),
+                                                HandoffSheetRow.lead_id == other.lead_id).count() == 1
+    else:
+        assert any("not scheduled" in x for x in r["results"])
+    # an advisor can't hand a quote follow-up to someone else
+    _live(db, prog)
+    adv_name = db.query(HandoffSheetRow).filter_by(organization_id=org.id, row_id=mine.id).one().assigned_to
+    adv = core.who(db, prog, _U("u-ann" if adv_name == "Ann" else "u-bob"), manager=False)
+    stranger = "Bob" if adv_name == "Ann" else "Ann"
+    with pytest.raises(BookitError) as e:
+        quotes.save(db, prog, adv, mine.id, "paf", dict(_unsold(), offer_name="PAF", assigned_advisor=stranger))
+    assert e.value.status == 403
+
+
+def test_ownership_changed_in_the_drawer_saves_only_with_save_details(setter, sample_advisor):
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    w = _mgr()
+    quotes.ownership(db, prog, w, mine.id, "vault", "yes", None)
+    ver = quotes.for_appointment(db, prog, w, mine.id)["assessment_version"]
+    # Save details with a staged ownership change and no offer answer: only ownership changes, no empty quote
+    r = quotes.save(db, prog, w, mine.id, "vault", {"has": "no", "assessment_version": ver})
+    assert r["item"]["has"] == "no" and db.query(BookitQuote).count() == 0
+    # a drawer that never sends `has` (cancelled / unchanged) leaves it alone
+    r2 = quotes.save(db, prog, w, mine.id, "vault", dict(_unsold()))
+    assert r2["item"]["has"] == "no"
+    # a stale assessment version is refused and nothing is saved
+    with pytest.raises(BookitError) as e:
+        quotes.save(db, prog, w, mine.id, "space", {"has": "yes", "assessment_version": ver})
+    assert e.value.status == 409

@@ -870,7 +870,8 @@ function UpdateBlock({ d, onSaved, setMode, startOutcome, compact, registerSave 
       <div className="bk-grid g2" style={{ marginTop: 8 }}>
         <div className="bk-field gold"><label>Call link / details</label><input value={v.link} onChange={e => set('link', e.target.value)} /></div>
       </div>
-      <div className="bk-field gold"><label>Team notes</label><textarea value={v.notes} onChange={e => set('notes', e.target.value)} /></div>
+      {!compact && <div className="bk-field gold"><label>Team notes</label><textarea value={v.notes} onChange={e => set('notes', e.target.value)} /></div>}
+      {compact && v.notes && <p className="faint">Earlier team note (kept, not editable here): {v.notes}</p>}
       {!compact && <button className="bk-btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}
     </div>
   )
@@ -2493,25 +2494,10 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
         {!ro && <section className="bk-card"><h2>Outcome <SecState s={sec.outcome} dirty={outcomeRef.current?.dirty} /></h2>
           <UpdateBlock d={d} onSaved={() => {}} setMode={onShortcut} startOutcome={startOutcome} compact registerSave={x => { outcomeRef.current = x }} /></section>}
         <HaveNeedTable apptId={id} ro={ro} owner={d.assigned} onCount={setItemsAnswered} />
-        <details className="bk-card bk-sec"><summary>People and topics{v.attendees || v.about_person || v.topics?.length ? ' ✓' : ''}</summary>
-          <div className="bk-grid g2">
-            <Line label="Who attended / gave information" value={v.attendees} onChange={x => s('attendees', x)} />
-            <Line label="Whose arrangements" value={v.about_person} onChange={x => s('about_person', x)} ph="e.g. Belinda (her own plans)" /></div>
-          <Chips label="Topics discussed" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
-          <div className="bk-field"><label>When did this conversation happen? (if not just now)</label><input type="datetime-local" value={I.occurred} onChange={e => I.setOccurred(e.target.value)} /></div></details>
-        <details className="bk-card bk-sec" open={!!v.general_notes}><summary>Supporting notes{v.general_notes ? ' ✓' : ''} <SecState s={sec.review} dirty={I.dirty.current} /></summary>
+        <section className="bk-card bk-gen">
           <Area label="General appointment notes (optional)" value={v.general_notes} onChange={x => s('general_notes', x)} rows={3}
-            hint="Only what applies to the whole visit. Offers, prices, outcomes and follow-ups go in each item's Details." /></details>
-        <details className="bk-card bk-sec"><summary>Questions, concerns and promises</summary>
-          <div className="bk-grid g2">
-            <Area label="Their questions" value={v.questions} onChange={x => s('questions', x)} rows={2} />
-            <Area label="Concerns and preferences" value={v.concerns} onChange={x => s('concerns', x)} rows={2} /></div>
-          <Area label="Options explained" value={v.recommendations} onChange={x => s('recommendations', x)} rows={2} />
-          <Area label="What you promised them" value={v.promised} onChange={x => s('promised', x)} rows={2} />
-          <Area label="Facts the family confirmed (OK for the official summary)" value={v.customer_facts} onChange={x => s('customer_facts', x)} rows={2} /></details>
-        <details className="bk-card bk-sec"><summary>Paperwork and delivery</summary><PaperworkCard leadId={d.lead_id} apptId={id} ro={ro} /></details>
-        <details className="bk-card bk-sec bk-staff"><summary>Staff-only notes</summary>
-          <Area label="Internal notes — never used for family messages" value={v.internal_notes} onChange={x => s('internal_notes', x)} rows={2} /></details>
+            hint="Offers, prices, outcomes and follow-ups go in each item's Details." />
+          <SecState s={sec.review} dirty={I.dirty.current} /><EarlierNotes v={v} /></section>
         <section className="bk-card"><h2>Status</h2><Statuses rec={I.rec} /></section>
       </div>
       <aside className="bk-ws-side">
@@ -2762,6 +2748,7 @@ function HaveNeedTable({ apptId, ro, owner, onCount }) {
   useEffect(() => { if (onCount) onCount(answered) }, [answered])          // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(null)
   const [busy, setBusy] = useState('')
+  const [flash, setFlash] = useState({})                         // item -> 'saved' | 'failed'
   if (!d) return <section className="bk-card"><Skeleton rows={5} /></section>
   const reload = () => api.get(R + '/appointments/' + encodeURIComponent(apptId) + '/quotes').then(setD).catch(() => {})
   const setHas = async (item, has) => {
@@ -2769,7 +2756,8 @@ function HaveNeedTable({ apptId, ro, owner, onCount }) {
     try {
       const r = await api.put(R + '/appointments/' + encodeURIComponent(apptId) + '/ownership/' + item, { data: { has, assessment_version: d.assessment_version } })
       setD({ ...d, assessment_version: r.assessment_version, items: d.items.map(x => x.item === item ? { ...x, has: r.has } : x) })
-    } catch (e) { say((e.message || 'Not saved') + ' Nothing changed.', true); reload() }
+      setFlash(f => ({ ...f, [item]: 'saved' }))
+    } catch (e) { say((e.message || 'Not saved') + ' Nothing changed.', true); setFlash(f => ({ ...f, [item]: 'failed' })); reload() }
     setBusy('')
   }
   const cur = open && d.items.find(x => x.item === open)
@@ -2780,14 +2768,15 @@ function HaveNeedTable({ apptId, ro, owner, onCount }) {
           <td className="it">{it.label}</td>
           <td><fieldset className="bk-yn" disabled={ro || busy === it.item}><legend className="sr">Does the family have {it.label}?</legend>
             {[['yes', 'Yes'], ['no', 'No'], ['na', 'N/A']].map(([v, l]) => <label key={v}><input type="radio" name={'has-' + apptId + '-' + it.item}
-              checked={it.has === v} onChange={() => setHas(it.item, v)} />{l}</label>)}</fieldset></td>
+              checked={it.has === v} onChange={() => setHas(it.item, v)} />{l}</label>)}
+            <span className="bk-flash" aria-live="polite">{busy === it.item ? 'Saving…' : flash[it.item] === 'saved' ? '✓ Saved' : flash[it.item] === 'failed' ? 'Not saved' : ''}</span></fieldset></td>
           <td className="qs">{it.status !== 'not_quoted' && <span className={'bk-pill ' + k}>{t}</span>}
             {it.quote?.offered && (it.quote.final_cents ?? it.quote.quoted_cents) != null && <span className="amt">{qusd(it.quote.final_cents ?? it.quote.quoted_cents)}</span>}</td>
           <td><button className={'bk-btn sm' + (open === it.item ? ' pri' : '')} onClick={() => setOpen(it.item)} aria-label={'Details for ' + it.label}>Details<Icon name="chev" /></button></td></tr> })}</tbody></table>
-    <p className="faint">Unanswered items stay unselected. Item answers and details save on their own; <b>Save review</b> saves the outcome and the review.</p>
-    {cur && <QuoteDrawer apptId={apptId} it={cur} ro={ro} owner={owner}
-      onSaved={x => setD(dd => ({ ...dd, items: dd.items.map(y => y.item === x.item ? { ...x, has: y.has } : y) }))}
-      onHas={v => setHas(cur.item, v)} onClose={() => setOpen(null)} />}
+    <p className="faint">Unanswered items stay blank. An answer picked in this table saves right away; changes inside <b>Details</b> save only with <b>Save details</b>. <b>Save review</b> saves the outcome and notes.</p>
+    {cur && <QuoteDrawer apptId={apptId} it={cur} ro={ro} owner={owner} version={d.assessment_version}
+      onSaved={(x, ver) => setD(dd => ({ ...dd, assessment_version: ver ?? dd.assessment_version, items: dd.items.map(y => y.item === x.item ? { ...x, has: x.has !== undefined ? x.has : y.has } : y) }))}
+      onClose={() => setOpen(null)} />}
   </section>
 }
 
@@ -2800,12 +2789,13 @@ function qForm(q) {
     pricing_notes: q.pricing_notes || '', final_amount: amt(q.final_cents), sale_date: q.sale_date || '', contract_ref: q.contract_ref || '', no_offer_notes: q.no_offer_notes || '' }
 }
 
-function QuoteDrawer({ apptId, it, ro, owner, onSaved, onHas, onClose }) {
+function QuoteDrawer({ apptId, it, ro, owner, version, onSaved, onClose }) {
   const { me, go } = useBk()
   const q = it.quote
-  const [v, setV] = useState(() => qForm(q))
+  const [v, setV] = useState(() => ({ ...qForm(q), has: it.has || '' }))
   const [base, setBase] = useState(q ? q.id : null)
-  const [initial, setInitial] = useState(() => JSON.stringify(qForm(q)))
+  const [initial, setInitial] = useState(() => JSON.stringify({ ...qForm(q), has: it.has || '' }))
+  const [ver, setVer] = useState(version)
   const [errs, setErrs] = useState({})
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -2823,13 +2813,14 @@ function QuoteDrawer({ apptId, it, ro, owner, onSaved, onHas, onClose }) {
     if (busy) return
     setBusy(true); setRes(null)
     try {
-      const r = await api.put(R + '/appointments/' + encodeURIComponent(apptId) + '/quotes/' + it.item, { data: { ...v, base_id: base } })
+      const r = await api.put(R + '/appointments/' + encodeURIComponent(apptId) + '/quotes/' + it.item, { data: { ...(({ has, ...rest }) => rest)(v), ...(v.has !== (JSON.parse(initial).has) ? { has: v.has || null } : {}), base_id: base, assessment_version: ver } })
       const nq = r.item.quote
       setBase(nq ? nq.id : null)
-      const f = qForm(nq); setV(f); setInitial(JSON.stringify(f))
+      if (r.assessment_version != null) setVer(r.assessment_version)
+      const f = { ...qForm(nq), has: r.item.has || '' }; setV(f); setInitial(JSON.stringify(f))
       setErrs(r.fields || {})
       setRes({ ok: r.saved === 'saved' || r.unchanged, lines: r.results || [], sale: r.sale })
-      onSaved(r.item)
+      onSaved(r.item, r.assessment_version)
     } catch (e) {
       const fld = e.detail && e.detail.field
       if (fld) setErrs(o => ({ ...o, [fld]: e.message }))
@@ -2854,8 +2845,8 @@ function QuoteDrawer({ apptId, it, ro, owner, onSaved, onHas, onClose }) {
           {res.sale?.id && <button className="bk-btn sm" onClick={() => go('sales?open=' + res.sale.id)}>Open sale</button>}</div>}
         <div className="bk-qd-q"><span>Does the family have this?</span>
           <fieldset className="bk-yn" disabled={ro}><legend className="sr">Does the family have {it.label}?</legend>{[['yes', 'Yes'], ['no', 'No'], ['na', 'N/A']].map(([val, l]) =>
-            <label key={val}><input type="radio" name={'qd-has-' + it.item} checked={it.has === val} onChange={() => onHas(val)} />{l}</label>)}</fieldset></div>
-        <p className="faint sm">Saved as soon as you pick it. Separate from whether anything was offered or sold.</p>
+            <label key={val}><input type="radio" name={'qd-has-' + it.item} checked={v.has === val} onChange={() => s('has', val)} />{l}</label>)}</fieldset></div>
+        <p className="faint sm">Separate from whether anything was offered or sold.</p>
         <div className="bk-qd-q"><span>Was an offer made?</span>{seg('offered', v.offered, [['yes', 'Yes'], ['no', 'No']], "Was an offer made")}</div>
         {errs.offered && <div className="bk-err">{errs.offered}</div>}
         {v.offered === 'no' && fld('no_offer_notes', "Why not? (optional)", <textarea id="q-no_offer_notes" rows={2} value={v.no_offer_notes} onChange={e => s('no_offer_notes', e.target.value)} disabled={ro} />)}
@@ -2897,7 +2888,8 @@ function QuoteDrawer({ apptId, it, ro, owner, onSaved, onHas, onClose }) {
         {sold ? <div className="bk-qd-sale">Sold for {qusd(q.final_cents)} (quoted {qusd(q.quoted_cents)}). <button className="bk-btn sm" onClick={() => go('sales?open=' + q.sale_id)}>Open sale</button></div>
           : <div className="bk-qd-sale faint">Sold? Choose Yes under "Did it sell?" and add the final amount: saving records it in Sales &amp; Revenue.</div>}
       </div>
-      <footer><button className="bk-btn" onClick={tryClose}>Cancel</button>
+      <footer><span className="faint sm bk-qd-hint">{dirty ? 'Unsaved changes — saved only when you select Save details.' : 'Changes save when you select Save details.'}</span>
+        <button className="bk-btn" onClick={tryClose}>Cancel</button>
         {!ro && <button className="bk-btn pri" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save details'}</button>}</footer>
     </aside></div>
 }
@@ -2914,7 +2906,20 @@ export function OpenQuotes({ leadId, ro }) {
           {it.quote.pricing_notes ? ' · ' + it.quote.pricing_notes : ''}{it.history.length > 1 ? ' · ' + it.history.length + ' quotes in history' : ''}</div></div>
       <button className="bk-btn sm" onClick={() => setOpen(it.appointment_id + it.item)}>Details</button></div>)}
     {cur && <QuoteDrawer apptId={cur.appointment_id} it={cur} ro={ro}
-      onSaved={x => setD(dd => ({ ...dd, items: dd.items.map(y => y.appointment_id + y.item === open ? { ...x, appointment_id: y.appointment_id, has: y.has } : y) }))}
-      onHas={() => {}} onClose={() => setOpen(null)} />}
+      onSaved={x => setD(dd => ({ ...dd, items: dd.items.map(y => y.appointment_id + y.item === open ? { ...x, appointment_id: y.appointment_id } : y) }))}
+      onClose={() => setOpen(null)} />}
   </section>
+}
+
+// Notes saved before Dec 6 in fields that are no longer on the screen: shown, kept, not edited here.
+const OLD_NOTE_FIELDS = [['arrangements_reviewed', 'What you discussed'], ['decision', "Family's decision"], ['reason_waiting', 'Reason for waiting'],
+  ['next_action', 'Next action'], ['next_on', 'Follow-up date'], ['attendees', 'Who attended'], ['about_person', 'Whose arrangements'],
+  ['coverage_confirmed', 'Coverage confirmed'], ['unresolved_questions', 'Still unknown'], ['needs_discussed', 'Needs discussed'],
+  ['questions', 'Their questions'], ['concerns', 'Concerns'], ['recommendations', 'Options explained'], ['promised', 'Promised'],
+  ['customer_facts', 'Facts confirmed'], ['internal_notes', 'Staff-only notes']]
+function EarlierNotes({ v }) {
+  const have = OLD_NOTE_FIELDS.filter(([k]) => v && (Array.isArray(v[k]) ? v[k].length : v[k]))
+  if (!have.length) return null
+  return <details className="bk-earlier"><summary>Earlier notes on this draft ({have.length}) — kept, not edited here</summary>
+    <dl className="bk-kv">{have.map(([k, l]) => <React.Fragment key={k}><dt>{l}</dt><dd>{String(v[k])}</dd></React.Fragment>)}</dl></details>
 }
