@@ -192,3 +192,48 @@ def assign_follow_up(db: Session, prog, w: Who, row_id: str, who: Optional[str])
     audit(db, prog.organization_id, w, "follow_up", row_id, "reassign", "assigned", current, who)
     notify(db, prog.organization_id, who, "follow_up_assigned", "Follow-up assigned to you", ref_type="follow_up", ref_id=row_id)
     return "Now assigned to %s (was %s)." % (who, current or "unassigned")
+
+
+def schedule_family_follow_up(db: Session, prog, w: Who, lead, on: str, action: str, assign_to: str,
+                              ref=None) -> Dict[str, Any]:
+    """A needs-a-person follow-up for a family that may have no appointment
+    (Dec 6: front-desk walk-ins). Same road as schedule_follow_up: the
+    family's one conversation, due 9 AM Central on `on`, on the assigned
+    advisor's list; it never messages the family by itself."""
+    import json
+    from zoneinfo import ZoneInfo
+    from app.models.program_models import HandoffSheetRow as R
+    from app.services.programs import ai_setter as S
+    if w.view_only:
+        raise BookitError("This login can't schedule follow-ups.", 403)
+    day = datetime.strptime(on, "%Y-%m-%d")
+    ct = ZoneInfo("America/Chicago")
+    if day.date() < datetime.now(ct).date():
+        raise BookitError("Pick today or a later date.")
+    _may_assign(db, prog, w, assign_to, None)
+    conv = S.conversation_for(db, lead)
+    due = day.replace(hour=9, tzinfo=ct).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    before = (conv.state, conv.next_followup_at.isoformat() if conv.next_followup_at else None)
+    conv.state, conv.next_followup_at = "human", due
+    conv.handoff_reason = action[:500]
+    conv.owner_changed_at, conv.owner_changed_by = datetime.utcnow(), ("BookIT: %s" % (w.name or w.user_name))[:120]
+    S._turn(db, conv, "system", None, action="owner_human",
+            reason=("BookIT follow-up scheduled for %s by %s" % (on, w.name or w.user_name))[:500])
+    rid = "FU-" + conv.id
+    rec = db.query(R).filter(R.organization_id == prog.organization_id, R.row_id == rid).first()
+    if rec is None:
+        rec = R(organization_id=prog.organization_id, row_id=rid, tab="Follow-Ups", lead_id=lead.id, staff_json="{}")
+        db.add(rec)
+    snap = json.loads(rec.staff_json or "{}")
+    snap["assigned"], rec.assigned_to = assign_to, assign_to
+    if ref:
+        snap["source_" + ref[0]] = ref[1]
+    rec.staff_json = json.dumps(snap)
+    audit(db, prog.organization_id, w, "follow_up", rid, "create", "follow_up", str(before), "%s: %s" % (on, action[:200]),
+          lead_id=lead.id)
+    if assign_to != (w.name or ""):
+        from app.services.bookit.core import notify
+        notify(db, prog.organization_id, assign_to, "follow_up_assigned", "Follow-up assigned to you",
+               body="Due %s: %s" % (on, action[:200]), ref_type="follow_up", ref_id=rid)
+    db.flush()
+    return {"ok": True, "follow_up_id": rid, "due": on, "assigned": assign_to}

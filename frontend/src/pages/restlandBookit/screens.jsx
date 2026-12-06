@@ -211,19 +211,30 @@ export function MyDay() {
   const [d] = useData(R + '/my-day' + (pq ? '?' + pq : ''), [person])
   const [w] = useData(R + '/work')
   const [perf] = useData(R + '/performance?range=this_month' + (pq ? '&' + pq : ''), [person])
+  const [walks] = useData(R + '/walk-ins/recent?limit=5' + (pq ? '&' + pq : ''), [person])
   const [panel, setPanel] = useState(null)
-  const picker = me.me.manager && <Toolbar><select value={person} onChange={e => setPerson(e.target.value)} aria-label="Advisor">
-    <option value="">All advisors</option>{(me.team || []).map(n => <option key={n}>{n}</option>)}</select></Toolbar>
-  if (!d || !w) return <>{picker}<div className="bk-card"><Skeleton rows={6} /></div></>
+  const [booking, setBooking] = useState(false)
+  const [family, setFamily] = useState(null)
+  const saved = (() => { try { const x = JSON.parse(sessionStorage.getItem('bk_walkin_saved') || 'null'); return x } catch { return null } })()
+  const [flash, setFlash] = useState(saved)
+  useEffect(() => { if (saved) try { sessionStorage.removeItem('bk_walkin_saved') } catch { /* private mode */ } }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  const ro = me.me.view_only
+  const actionsBar = <Toolbar>
+    {me.me.manager && <select value={person} onChange={e => setPerson(e.target.value)} aria-label="Advisor">
+      <option value="">All advisors</option>{(me.team || []).map(n => <option key={n}>{n}</option>)}</select>}
+    {!ro && <div className="bk-walkcta"><button className="bk-btn pri big" onClick={() => go('walk-in')}><Icon name="plus" />Front Desk Walk-In</button>
+      <small>Capture a visitor, loved one &amp; garden</small></div>}
+    {!ro && <button className="bk-btn big" onClick={() => setBooking(true)}><Icon name="calendar" />Book Appointment</button>}</Toolbar>
+  if (!d || !w) return <>{actionsBar}<div className="bk-card"><Skeleton rows={6} /></div></>
   const t = today()
   const k = d.kpis, m = perf?.metrics || {}
   const mine = x => !person || x.assigned === person
   const live = a => /^(Booked|Confirmed)/.test(a.status) && !a.outcome
-  const todays = w.appointments.filter(a => mine(a) && a.date === t && !String(a.status).startsWith('Cancel'))
-    .sort((x, y) => String(x.time).localeCompare(String(y.time)))
-  const upcoming = w.appointments.filter(a => mine(a) && a.date > t && live(a))
-  const showing = todays.length ? todays : upcoming
+  const upcoming = w.appointments.filter(a => mine(a) && a.date >= t && live(a))
+    .sort((x, y) => (x.date + String(x.time)).localeCompare(y.date + String(y.time)))
+  const next = upcoming[0]
   const openFu = w.follow_ups.filter(f => mine(f) && f.open)
+  const replies = openFu.filter(f => f.new_reply)
   const queue = byUrgency(openFu, t)
   const overdue = openFu.filter(f => isOverdue(f, t)).length
   const pick = a => {
@@ -234,34 +245,166 @@ export function MyDay() {
     else if (a.ref_type === 'service_request') go('service?open=' + a.ref_id)
     else if (a.ref_type === 'sale') go('sales?open=' + a.ref_id)
   }
-  const other = d.actions.filter(a => !['appointment', 'follow_up'].includes(a.kind))
+  const attention = d.actions.filter(a => a.kind !== 'follow_up')
   const who = me.me.manager && !person
+  const wl = walks?.items || []
   return (
-    <div>
-      {picker}
-      <div className="bk-metrics compact">
-        <Kpi l="Booked" v={num(k.upcoming_appointments)} s="Upcoming" onClick={() => go('calendar')} />
-        <Kpi l="Showed" v={perf ? num(m.attended) : '…'} s="This month" onClick={() => go('performance')} />
-        <Kpi l="Follow-ups open" v={num(openFu.length)} s={overdue ? num(overdue) + ' overdue' : 'None overdue'} onClick={() => go('follow-ups')} />
-        <Kpi l="Contracts closed" v={perf ? num(m.closed_contracts) : '…'} s="This month" onClick={() => go('sales')} />
+    <div className="bk-myday">
+      {actionsBar}
+      {flash && <div className="bk-note ok bk-flashbar" role="status"><span><b>Walk-in saved.</b> {flash.text}</span>
+        <span className="bk-actions"><button className="bk-btn sm pri" onClick={() => go('walk-in')}>Add Another Visitor</button>
+          <button className="bk-btn sm" onClick={() => setFlash(null)} aria-label="Dismiss">Dismiss</button></span></div>}
+      <div className="bk-metrics compact bk-md-kpis">
+        <Kpi l="Upcoming appointments" v={num(k.upcoming_appointments)} s="From today on" onClick={() => go('appointments')} />
+        <Kpi l="Showed this month" v={perf ? num(m.attended) : '…'} s="This calendar month" onClick={() => go('performance')} />
+        <Kpi l="Open follow-ups" v={num(openFu.length)} s={num(replies.length) + (replies.length === 1 ? ' new reply' : ' new replies') + (overdue ? ' · ' + num(overdue) + ' overdue' : '')} onClick={() => go('follow-ups')} />
+        <Kpi l="Contracts closed this month" v={perf ? num(m.closed_contracts) : '…'} s="This calendar month" onClick={() => go('sales')} />
       </div>
-      <div className="bk-split">
-        <section className="bk-card"><h2>{todays.length ? 'Today’s appointments' : 'Next appointments'}<small>{todays.length ? num(todays.length) + ' today' : num(upcoming.length) + ' booked ahead'}</small></h2>
-          {showing.length === 0 ? <p className="bk-line muted">Nothing on the schedule.</p>
-            : <ApptTable rows={showing.slice(0, 5)} showWho={who} showDate={!todays.length} onOpen={(id, mode) => setPanel({ type: 'appt', id, mode })} />}
-          <div className="bk-actions bk-panelfoot"><button className="bk-btn" onClick={() => go('appointments')}>Open appointments</button></div></section>
-        <section className="bk-card"><h2>Follow-ups<small>{num(openFu.length)} open{overdue ? ' · ' + num(overdue) + ' overdue' : ''}</small></h2>
+      <div className="bk-md-grid">
+        <section className="bk-card bk-md-next"><h2><Icon name="calendar" />Next Appointment<small>{num(upcoming.length)} booked ahead</small></h2>
+          {!next ? <p className="bk-line muted">Nothing on the schedule.</p> : <div className="bk-md-appt">
+            <div><b>{next.family}</b>{who && <span className="faint"> · {next.assigned}</span>}
+              <div className="sub">{fmtDate(next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · {fmtTime(next.time)} CT</div></div>
+            <div className="bk-md-tags"><VisitTag v={next.visit} /><Pill>{next.status}</Pill></div>
+            <div className="bk-actions"><button className="bk-btn sm pri" onClick={() => setPanel({ type: 'appt', id: next.id })}><Icon name="open" />Open appointment</button>
+              {!ro && <button className="bk-btn sm" onClick={() => setPanel({ type: 'appt', id: next.id, mode: 'move' })}>Reschedule</button>}
+              {!ro && <button className="bk-btn sm" onClick={() => setPanel({ type: 'appt', id: next.id, mode: 'cancel' })}>Cancel</button>}</div></div>}
+          <div className="bk-actions bk-panelfoot"><button className="bk-btn sm" onClick={() => go('appointments')}>All appointments ({num(upcoming.length)})</button></div></section>
+        <section className="bk-card bk-md-fu"><h2><Icon name="chat" />Follow-Ups &amp; New Replies<small>{num(openFu.length)} open · {num(replies.length)} new {replies.length === 1 ? 'reply' : 'replies'}</small></h2>
           {queue.length === 0 ? <p className="bk-line muted">No open follow-ups.</p>
             : <FuTable rows={queue.slice(0, 5)} t={t} showWho={who} onOpen={id => setPanel({ type: 'fu', id })} />}
-          <div className="bk-actions bk-panelfoot"><button className="bk-btn" onClick={() => go('follow-ups')}>Open full queue{openFu.length > 5 ? ' (' + num(openFu.length) + ')' : ''}</button></div></section>
+          <div className="bk-actions bk-panelfoot"><button className="bk-btn sm" onClick={() => go('follow-ups')}>Open full queue{openFu.length > 5 ? ' (' + num(openFu.length) + ')' : ''}</button></div></section>
+        <section className="bk-card bk-md-walk"><h2><Icon name="family" />Recent Walk-Ins
+          {!ro && <button className="bk-btn sm ghost" onClick={() => go('walk-in')}><Icon name="plus" />Add walk-in</button>}</h2>
+          {!walks ? <Skeleton rows={2} /> : wl.length === 0 ? <div className="bk-empty-sm"><b>No walk-ins recorded today</b><span className="faint">Saved visits appear here and in My Families.</span></div>
+            : <ul className="bk-walklist">{wl.map(x => <li key={x.id}>
+              <div><b>{x.visitor}</b>{x.match_status === 'review' && <span className="bk-pill gold">Match review</span>}
+                <div className="sub">{x.loved_ones.map(l => [l.deceased_name, l.garden].filter(Boolean).join(' · ')).join('; ') || 'Loved one not recorded'}</div>
+                <div className="sub faint">{x.visited_label}{who && x.assigned_advisor ? ' · ' + x.assigned_advisor : ''}</div></div>
+              <button className="bk-btn sm" onClick={() => setFamily(x.lead_id)} aria-label={'Open ' + x.visitor}>Open</button></li>)}</ul>}</section>
+        <section className="bk-card bk-md-attn"><h2><Icon name="alert" />Needs Your Attention<small>{num(attention.length)}</small></h2>
+          {attention.length === 0 ? <p className="bk-line muted">Nothing waiting.</p> : attention.slice(0, 6).map((a, i) =>
+            <div key={i} className="bk-attn"><div><b>{a.name}</b><div className="sub">{a.reason}{a.next ? ' · ' + a.next : ''}</div></div>
+              <button className="bk-btn sm" onClick={() => pick(a)}>{a.kind === 'missing_outcome' ? 'Record outcome' : 'Open'}</button></div>)}</section>
       </div>
-      {other.length > 0 && <section className="bk-card" style={{ marginTop: 14 }}><h2>Also needs attention<small>{other.length}</small></h2>
-        {other.slice(0, 5).map((a, i) => (
-          <div key={i} className="bk-qline"><div className="bk-line flat">
-            <div style={{ minWidth: 0 }}><strong>{a.name}</strong><p className="muted">{a.reason} · {a.next}</p></div>
-            <div className="bk-actions"><Pill>{a.status}</Pill><button className="bk-btn sm" onClick={() => pick(a)}>Open</button></div></div></div>))}</section>}
+      {booking && <NewAppointment onClose={() => setBooking(false)} />}
+      {family && <FamilyPanel id={family} onClose={() => setFamily(null)} />}
       {panel?.type === 'appt' && <AppointmentPanel id={panel.id} startClose={panel.close} startMode={panel.mode} onClose={() => setPanel(null)} />}
       {panel?.type === 'fu' && <FollowUpWorkspace id={panel.id} onClose={() => setPanel(null)} />}
+    </div>
+  )
+}
+
+// ── Front Desk Walk-In (owner's approved mockup, Dec 6) ─────────────────────
+// No new/existing tabs and no search step: type and save; the server matches
+// by mobile/email and never merges on a name.
+const WI_BLANK_LOVED = { deceased_name: '', relationship: '', garden: '', section: '', lot: '', space: '' }
+const WI_START = () => ({ first_name: '', last_name: '', mobile: '', email: '', contact_declined: false, loved_ones: [{ ...WI_BLANK_LOVED }],
+  other_spaces: '', nearby_interest: '', permission_status: 'not_asked', permitted_channels: [], preferred_contact: '', notes: '',
+  follow_up_on: '', assigned_advisor: '' })
+const WI_LABEL = { yes: 'Yes', no: 'No', unsure: 'Unsure', maybe_later: 'Maybe later', not_asked: 'Not asked', granted: 'Gave permission',
+  declined: 'Declined', phone: 'Phone call', text: 'Text', email: 'Email' }
+
+export function WalkIn() {
+  const { me, go, say } = useBk()
+  const [opts] = useData(R + '/walk-ins/options')
+  const [v, setV] = useState(WI_START)
+  const [errs, setErrs] = useState({})
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const key = useRef(null)
+  if (key.current === null) key.current = newKey()
+  const first = useRef(null)
+  useEffect(() => { first.current?.focus() }, [opts])
+  const s = (k, x) => { setV(o => ({ ...o, [k]: x })); setErrs(o => ({ ...o, [k]: undefined })); setErr('') }
+  const sl = (i, k, x) => { setV(o => ({ ...o, loved_ones: o.loved_ones.map((l, j) => j === i ? { ...l, [k]: x } : l) })); setErrs(o => ({ ...o, ['loved_' + i]: undefined })); setErr('') }
+  const dirty = JSON.stringify(v) !== JSON.stringify(WI_START())
+  const cancel = () => { if (!dirty || window.confirm('Leave without saving this visit? What you typed will be lost.')) go('') }
+  const ro = me.me.view_only
+  const assignees = opts ? (opts.team && opts.team.length ? opts.team : [opts.me].filter(Boolean)) : []
+  const inflight = useRef(false)
+  const submit = async followUp => {
+    if (busy || inflight.current) return
+    inflight.current = true
+    if (followUp && !v.follow_up_on) { setErrs(o => ({ ...o, follow_up_on: 'Pick the follow-up date.' })); inflight.current = false; return }
+    setBusy(followUp ? 'fu' : 'save'); setErr('')
+    try {
+      const r = await api.post(R + '/walk-ins', { data: { ...v, follow_up: followUp, assigned_advisor: v.assigned_advisor || opts?.me || '', idempotency_key: key.current } })
+      const x = r.walk_in
+      try { sessionStorage.setItem('bk_walkin_saved', JSON.stringify({ text: x.visitor + ' · ' + (x.loved_ones.map(l => l.deceased_name || l.garden).join(', ')) + ' — ' + (r.results || []).slice(1).join(' ') })) } catch { /* ignore */ }
+      go('')
+    } catch (e) {
+      const f = e.detail && e.detail.field
+      if (f) setErrs(o => ({ ...o, [f]: e.message }))
+      setErr((e.message || 'Not saved.') + ' Nothing was lost - fix it and save again.')
+      setBusy(''); inflight.current = false
+    }
+  }
+  if (!opts) return <div className="bk-card"><Skeleton rows={8} /></div>
+  if (ro) return <div className="bk-card"><p>This login can't record visits.</p></div>
+  const E = k => errs[k] ? <div className="bk-err" role="alert" id={'wi-e-' + k}>{errs[k]}</div> : null
+  const inp = (k, label, props = {}) => <div className={'bk-field gold' + (errs[k] ? ' bad' : '')}><label htmlFor={'wi-' + k}>{label}</label>
+    <input id={'wi-' + k} value={v[k]} onChange={e => s(k, e.target.value)} aria-invalid={!!errs[k]} aria-describedby={errs[k] ? 'wi-e-' + k : undefined} {...props} />{E(k)}</div>
+  const sel = (k, label, choices, blank = 'Choose…', names = {}) => <div className={'bk-field gold' + (errs[k] ? ' bad' : '')}><label htmlFor={'wi-' + k}>{label}</label>
+    <select id={'wi-' + k} value={v[k]} onChange={e => s(k, e.target.value)}>{blank !== null && <option value="">{blank}</option>}{choices.map(c => <option key={c} value={c}>{names[c] || WI_LABEL[c] || c}</option>)}</select>{E(k)}</div>
+  return (
+    <div className="bk-walkin">
+      <form className="bk-wi-main" onSubmit={e => { e.preventDefault(); submit(false) }} noValidate>
+        {err && <div className="bk-saveres bad" role="alert">{err}</div>}
+        <section className="bk-card"><h2><Icon name="family" />Visitor Information</h2>
+          <div className="bk-grid g2">
+            <div className={'bk-field gold' + (errs.first_name ? ' bad' : '')}><label htmlFor="wi-first_name">First name</label>
+              <input id="wi-first_name" ref={first} value={v.first_name} onChange={e => s('first_name', e.target.value)} autoComplete="off" />{E('first_name')}</div>
+            {inp('last_name', 'Last name', { autoComplete: 'off' })}
+            {inp('mobile', 'Mobile', { inputMode: 'tel', placeholder: '(214) 555-0148', autoComplete: 'off' })}
+            {inp('email', 'Email (optional)', { inputMode: 'email', autoComplete: 'off' })}</div>
+          <label className="bk-check"><input type="checkbox" checked={v.contact_declined} onChange={e => s('contact_declined', e.target.checked)} /> Visitor declined to share a mobile or email</label></section>
+        <section className="bk-card"><h2><Icon name="heart" />Loved One &amp; Location</h2>
+          {v.loved_ones.map((l, i) => <div key={i} className={'bk-wi-loved' + (errs['loved_' + i] ? ' bad' : '')}>
+            {v.loved_ones.length > 1 && <div className="bk-wi-lhead"><b>Loved one {i + 1}</b>
+              <button type="button" className="bk-btn sm ghost" onClick={() => setV(o => ({ ...o, loved_ones: o.loved_ones.filter((_, j) => j !== i) }))}>Remove</button></div>}
+            <div className="bk-grid g2">
+              <div className="bk-field gold"><label htmlFor={'wi-dn-' + i}>Loved one's name</label><input id={'wi-dn-' + i} value={l.deceased_name} onChange={e => sl(i, 'deceased_name', e.target.value)} /></div>
+              <div className="bk-field gold"><label htmlFor={'wi-rel-' + i}>Relationship (the visitor is their…)</label>
+                <select id={'wi-rel-' + i} value={l.relationship} onChange={e => sl(i, 'relationship', e.target.value)}><option value="">Choose…</option>
+                  {opts.relationships.map(c => <option key={c}>{c}</option>)}</select></div></div>
+            <div className="bk-wi-loc">
+              <div className="bk-field gold"><label htmlFor={'wi-g-' + i}>Garden</label><input id={'wi-g-' + i} list="wi-gardens" value={l.garden} onChange={e => sl(i, 'garden', e.target.value)} placeholder="If known" /></div>
+              {['section', 'lot', 'space'].map(f => <div key={f} className="bk-field gold"><label htmlFor={'wi-' + f + '-' + i}>{f[0].toUpperCase() + f.slice(1)}</label>
+                <input id={'wi-' + f + '-' + i} value={l[f]} onChange={e => sl(i, f, e.target.value)} /></div>)}</div>
+            {E('loved_' + i)}</div>)}
+          <datalist id="wi-gardens">{opts.gardens.map(g => <option key={g} value={g} />)}</datalist>
+          <div className="bk-wi-add"><button type="button" className="bk-btn" onClick={() => setV(o => ({ ...o, loved_ones: [...o.loved_ones, { ...WI_BLANK_LOVED }] }))}><Icon name="plus" />Add another loved one</button>
+            <span className="faint">More relatives and gardens (spouse, parent, sibling). Name or garden is enough; unknown parts stay blank.</span></div></section>
+        <section className="bk-card"><h2><Icon name="layers" />Family Interest &amp; Contact</h2>
+          <div className="bk-grid g2">
+            {sel('other_spaces', 'Other family spaces here?', opts.other_spaces, 'Not asked')}
+            {sel('nearby_interest', 'Interested in nearby family spaces?', opts.nearby_interest, 'Not answered')}
+            {sel('permission_status', 'Contact permission', opts.permission_status, null, { not_asked: 'Not yet asked' })}
+            {sel('preferred_contact', 'Preferred contact', opts.channels, 'No preference')}</div>
+          {v.permission_status === 'granted' && <fieldset className={'bk-chips' + (errs.permitted_channels ? ' bad' : '')}><legend>They said we may contact them by</legend>
+            {opts.channels.map(c => { const on = v.permitted_channels.includes(c)
+              return <label key={c} className={on ? 'on' : ''}><input type="checkbox" checked={on} onChange={e => s('permitted_channels', e.target.checked ? [...v.permitted_channels, c] : v.permitted_channels.filter(x => x !== c))} />{WI_LABEL[c]}</label> })}
+            {E('permitted_channels')}</fieldset>}
+          <div className="bk-field gold"><label htmlFor="wi-notes">Notes (optional)</label><textarea id="wi-notes" rows={2} value={v.notes} onChange={e => s('notes', e.target.value)} /></div></section>
+      </form>
+      <aside className="bk-wi-side">
+        <section className="bk-card bk-wi-summary"><h2>Record Summary</h2>
+          <dl className="bk-kv"><dt>Source</dt><dd>Front Desk Walk-In</dd><dt>Assisted by</dt><dd>{opts.me || me.me.name || '—'}</dd>
+            <dt>Visit</dt><dd>Now (saved with the time)</dd></dl>
+          <div className={'bk-field gold' + (errs.assigned_advisor ? ' bad' : '')}><label htmlFor="wi-assigned_advisor">Assigned advisor</label>
+            <select id="wi-assigned_advisor" value={v.assigned_advisor || opts.me || ''} onChange={e => s('assigned_advisor', e.target.value)} disabled={!me.me.manager}>
+              {!opts.me && <option value="">Choose…</option>}{[...new Set([opts.me, ...assignees].filter(Boolean))].map(n => <option key={n}>{n}</option>)}</select>{E('assigned_advisor')}</div>
+          <div className={'bk-field gold' + (errs.follow_up_on ? ' bad' : '')}><label htmlFor="wi-follow_up_on">Follow-up date (only for Save &amp; Create Follow-Up)</label>
+            <input id="wi-follow_up_on" type="date" min={today()} value={v.follow_up_on} onChange={e => s('follow_up_on', e.target.value)} />{E('follow_up_on')}</div></section>
+        <section className="bk-card bk-wi-when"><h2>When you save</h2>
+          <ul><li>Added to My Families</li><li>Visit saved to the family's history</li><li>Garden linked for later filtering</li></ul>
+          <p className="faint">Matching records are checked automatically by mobile and email. Nothing is sent to the family.</p></section>
+      </aside>
+      <div className="bk-wi-foot">
+        <button type="button" className="bk-btn" onClick={cancel} disabled={!!busy}>Cancel</button>
+        <button type="button" className="bk-btn pri" onClick={() => submit(false)} disabled={!!busy}>{busy === 'save' ? 'Saving…' : 'Save Customer & Visit'}</button>
+        <button type="button" className="bk-btn gold" onClick={() => submit(true)} disabled={!!busy}>{busy === 'fu' ? 'Saving…' : 'Save & Create Follow-Up'}</button></div>
     </div>
   )
 }
@@ -1367,7 +1510,17 @@ export function Families() {
   const [st, setSt] = useState(() => { try { return { q: '', page: 0, ...JSON.parse(sessionStorage.getItem(FAM_KEY) || '{}') } } catch { return { q: '', page: 0 } } })
   const set = patch => setSt(cur => { const n = { ...cur, ...patch }; try { sessionStorage.setItem(FAM_KEY, JSON.stringify(n)) } catch { /* ignore */ } return n })
   const [open, setOpen] = useState(() => openParam())
-  const bar = <Toolbar><input className="bk-famsearch" placeholder="Search families" value={st.q} onChange={e => set({ q: e.target.value, page: 0 })} aria-label="Search families" /></Toolbar>
+  const [wopts] = useData(R + '/walk-ins/options')
+  const wq = new URLSearchParams(Object.entries({ garden: st.garden || '', interest: st.interest || '', source: st.walkin ? 'front_desk_walk_in' : '' }).filter(([, x]) => x)).toString()
+  const [wl] = useData(R + '/walk-ins' + (wq ? '?' + wq : ''), [wq])
+  const filtering = !!(st.garden || st.interest || st.walkin)
+  const bar = <Toolbar>
+    <select value={st.garden || ''} onChange={e => set({ garden: e.target.value, page: 0 })} aria-label="Garden"><option value="">Any garden</option>
+      {(wopts?.gardens || []).map(g => <option key={g}>{g}</option>)}</select>
+    <select value={st.interest || ''} onChange={e => set({ interest: e.target.value, page: 0 })} aria-label="Interest in nearby spaces"><option value="">Any interest</option>
+      {(wopts?.nearby_interest || []).map(x => <option key={x} value={x}>{'Nearby spaces: ' + (WI_LABEL[x] || x)}</option>)}</select>
+    <label className="bk-check"><input type="checkbox" checked={!!st.walkin} onChange={e => set({ walkin: e.target.checked, page: 0 })} /> Walk-ins only</label>
+    <input className="bk-famsearch" placeholder="Search families" value={st.q} onChange={e => set({ q: e.target.value, page: 0 })} aria-label="Search families" /></Toolbar>
   if (!w) return <>{bar}<div className="bk-card"><Skeleton rows={6} /></div></>
   const t = today()
   const fam = new Map()
@@ -1380,8 +1533,15 @@ export function Families() {
     if (!f.email && a.email) f.email = a.email
     fam.set(a.lead_id, f)
   }
+  // families known from front-desk visits (Dec 6), with their gardens
+  const visits = new Map()
+  for (const x of (wl?.items || [])) {
+    const g = visits.get(x.lead_id) || { gardens: new Set(), last: x.visited_at }
+    x.loved_ones.forEach(l => l.garden && g.gardens.add(l.garden)); visits.set(x.lead_id, g)
+    if (!fam.has(x.lead_id)) fam.set(x.lead_id, { lead_id: x.lead_id, family: x.visitor, phone: x.phone, email: x.email, assigned: x.assigned_advisor, open_fu: 0, next: null })
+  }
   const q = st.q.trim().toLowerCase()
-  const list = [...fam.values()].filter(f => !q || [f.family, f.phone, f.email].some(x => (x || '').toLowerCase().includes(q)))
+  const list = [...fam.values()].filter(f => !filtering || visits.has(f.lead_id)).filter(f => !q || [f.family, f.phone, f.email].some(x => (x || '').toLowerCase().includes(q)))
     .sort((x, y) => String(x.family).localeCompare(String(y.family)))
   const pages = Math.max(1, Math.ceil(list.length / FAM_PAGE))
   const page = Math.min(st.page, pages - 1)
@@ -1392,12 +1552,13 @@ export function Families() {
       <section className="bk-card"><h2>Family directory<small>{num(list.length)} {list.length === 1 ? 'family' : 'families'}{q ? ' match' : ''}</small></h2>
         {list.length === 0 ? <p className="bk-line muted">No matching families.</p> : <>
           <div className="bk-scroll"><table className="bk-compact bk-fam"><thead><tr><th>Family</th><th className="sec">Phone</th><th className="sec">Email</th>
-            {me.me.manager && <th className="sec">Advisor</th>}<th>Open follow-ups</th><th>Next appointment</th><th /></tr></thead>
+            {me.me.manager && <th className="sec">Advisor</th>}<th>Open follow-ups</th><th>Next appointment</th><th className="sec">Walk-in gardens</th><th /></tr></thead>
             <tbody>{shown.map(f => <tr key={f.lead_id}>
               <td data-l="Family"><b>{f.family}</b></td><td className="sec" data-l="Phone">{f.phone || '—'}</td><td className="wrap sec" data-l="Email">{f.email || '—'}</td>
               {me.me.manager && <td className="sec" data-l="Advisor">{f.assigned || '—'}</td>}
               <td data-l="Follow-ups">{f.open_fu || '—'}</td>
               <td data-l="Next">{f.next ? <>{fmtDate(f.next.date, { month: 'short', day: 'numeric' })} · {fmtTime(f.next.time)} <VisitTag v={f.next.visit} /></> : '—'}</td>
+              <td className="sec" data-l="Walk-in gardens">{visits.has(f.lead_id) ? [...visits.get(f.lead_id).gardens].join(', ') || 'Walk-in · garden not known' : '—'}</td>
               <td className="act"><button className="bk-btn sm" onClick={() => setOpen(f.lead_id)}>Open family</button></td></tr>)}</tbody></table></div>
           <Pager page={page} size={FAM_PAGE} total={list.length} set={n => set({ page: n })} /></>}
       </section>
@@ -1420,6 +1581,7 @@ function FamilyPanel({ id, onClose }) {
       {booking && <NewAppointment leadId={id} onClose={() => setBooking(false)} />}
       <div className="bk-seg" style={{ marginBottom: 12 }}>{['overview', 'appointments', 'follow-ups', 'paperwork', 'network', 'sales', 'activity'].map(t =>
         <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{label(t)}</button>)}</div>
+      {tab === 'overview' && <FamilyVisits leadId={id} />}
       {tab === 'overview' && <div className="bk-card"><dl className="bk-kv"><dt>Address</dt><dd>{[f.street, f.city, f.state, f.zip].filter(Boolean).join(', ') || '—'}</dd>
         <dt>Came from</dt><dd>{label(f.source)}</dd><dt>Appointments</dt><dd>{d.appointments.length}</dd><dt>Follow-ups</dt><dd>{d.follow_ups.length}</dd>
         <dt>Permission to Access</dt><dd>{label(d.paperwork.pta_status)}</dd><dt>Planning Guide</dt><dd>{label(d.paperwork.ppg_status)}</dd>
@@ -2922,4 +3084,19 @@ function EarlierNotes({ v }) {
   if (!have.length) return null
   return <details className="bk-earlier"><summary>Earlier notes on this draft ({have.length}) — kept, not edited here</summary>
     <dl className="bk-kv">{have.map(([k, l]) => <React.Fragment key={k}><dt>{l}</dt><dd>{String(v[k])}</dd></React.Fragment>)}</dl></details>
+}
+
+// A family's front-desk visits and the loved ones / locations they asked about.
+function FamilyVisits({ leadId }) {
+  const [d] = useData(R + '/families/' + encodeURIComponent(leadId) + '/walk-ins', [leadId])
+  if (!d || !d.items.length) return null
+  return <section className="bk-card"><h2>Front desk visits<small>{d.items.length}</small></h2>
+    {d.items.map(x => <div key={x.id} className="bk-visit"><div><b>{x.visited_label}</b> · assisted by {x.assisted_by || 'Not recorded'}
+      {x.match_status === 'review' && <span className="bk-pill gold">Match review</span>}</div>
+      <ul>{x.loved_ones.map(l => <li key={l.id}>{l.deceased_name || 'Name not given'}{l.relationship ? ' (' + l.relationship.toLowerCase() + ')' : ''}
+        {' — '}{[l.garden || 'garden not known', l.section && 'section ' + l.section, l.lot && 'lot ' + l.lot, l.space && 'space ' + l.space].filter(Boolean).join(', ')}</li>)}</ul>
+      <div className="sub">Other family spaces here: {WI_LABEL[x.other_spaces] || 'not asked'} · Nearby spaces: {WI_LABEL[x.nearby_interest] || 'not answered'} ·
+        Contact: {WI_LABEL[x.permission_status] || 'Not yet asked'}{x.permitted_channels.length ? ' (' + x.permitted_channels.map(c => WI_LABEL[c]).join(', ') + ')' : ''}
+        {x.preferred_contact ? ' · prefers ' + WI_LABEL[x.preferred_contact].toLowerCase() : ''}{x.contact_declined ? ' · declined to share contact info' : ''}</div>
+      {x.notes && <p className="sub">{x.notes}</p>}</div>)}</section>
 }

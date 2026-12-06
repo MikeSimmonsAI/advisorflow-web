@@ -572,3 +572,45 @@
 .bk-earlier { margin-top: 8px; } .bk-earlier summary { cursor: pointer; color: var(--ink2); font-size: 14px; }
 .bk-qd { height: 100dvh; } .bk-qd-body { padding-bottom: 28px; min-height: 0; }
 @media (max-width: 700px) { .bk-qd > footer { flex-wrap: wrap; } .bk-qd-hint { width: 100%; } }
+/* My Day redesign + Front Desk Walk-In (Dec 6, approved mockups) */
+.bk-btn.big { min-height: 46px; padding: 0 20px; font-size: 16px; font-weight: 600; }
+.bk-walkcta { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.bk-walkcta small { color: var(--ink2); font-size: 12.5px; }
+.bk-md-kpis { margin-bottom: 14px; }
+.bk-md-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; }
+.bk-md-grid .bk-md-attn { grid-column: 1 / -1; }
+.bk-md-grid h2 { display: flex; align-items: center; gap: 8px; } .bk-md-grid h2 svg { width: 20px; height: 20px; }
+.bk-md-grid h2 small { margin-left: auto; } .bk-md-walk h2 .bk-btn { margin-left: auto; }
+.bk-md-appt { background: #F7F9F5; border-radius: 10px; padding: 12px 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+.bk-md-appt .bk-actions { grid-column: 1 / -1; } .bk-md-tags { display: flex; gap: 6px; align-items: start; }
+.bk-walklist { list-style: none; margin: 0; padding: 0; } .bk-walklist li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #EDF1EC; align-items: center; }
+.bk-empty-sm { display: flex; flex-direction: column; align-items: center; padding: 14px 0; gap: 2px; text-align: center; }
+.bk-attn { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #EDF1EC; }
+.bk-btn.ghost { background: none; border-color: transparent; color: var(--forest); font-weight: 600; }
+.bk-note.ok { background: #EEF6EF; border: 1px solid #CFE3D3; }
+.bk-flashbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.bk-walkin { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+.bk-wi-main { display: flex; flex-direction: column; gap: 14px; } .bk-wi-side { display: flex; flex-direction: column; gap: 14px; }
+.bk-walkin h2 { display: flex; align-items: center; gap: 8px; } .bk-walkin h2 svg { width: 22px; height: 22px; }
+.bk-wi-loc { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; } .bk-wi-loc > *, .bk-walkin .bk-grid > * { min-width: 0; } .bk-walkin input:not([type=checkbox]), .bk-walkin select, .bk-walkin textarea { width: 100%; box-sizing: border-box; }
+.bk-wi-loved { border-bottom: 1px dashed #DCE6DE; padding-bottom: 10px; margin-bottom: 10px; }
+.bk-wi-loved.bad { border-left: 3px solid #B4442E; padding-left: 10px; }
+.bk-wi-lhead { display: flex; justify-content: space-between; align-items: center; }
+.bk-wi-add { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.bk-check { display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--ink2); }
+.bk-wi-summary h2 { background: var(--forest); color: #fff; margin: -16px -16px 12px; padding: 12px 16px; border-radius: 12px 12px 0 0; }
+.bk-wi-when ul { margin: 0; padding-left: 20px; line-height: 1.8; }
+.bk-wi-foot { grid-column: 1 / -1; position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 12px; padding: 12px 16px;
+  background: #fff; border: 1px solid #DCE6DE; border-radius: 12px; z-index: 20; box-shadow: 0 -6px 18px rgba(23,42,34,.06); }
+.bk-btn.gold { border-color: #B8923A; color: #6B4E12; background: #FFF9EC; font-weight: 600; }
+@media (max-width: 900px) {
+  .bk-md-grid { grid-template-columns: 1fr; } .bk-walkin { grid-template-columns: 1fr; }
+  .bk-wi-loc { grid-template-columns: 1fr 1fr; } .bk-wi-loc > :first-child { grid-column: 1 / -1; }
+  .bk-wi-foot { padding: 10px 12px; flex-wrap: wrap; bottom: calc(66px + env(safe-area-inset-bottom)); } .bk-wi-foot .bk-btn { flex: 1 1 auto; }
+  .bk-walkcta small { display: none; }
+}
+.bk-visit { border-bottom: 1px solid #EDF1EC; padding: 8px 0; } .bk-visit ul { margin: 4px 0; padding-left: 20px; }
+.bk-walkin input[type=checkbox] { width: auto; }
+.bk-walkin .bk-check { display: flex; justify-content: flex-start; }
+body:has(.bk-walkin) .bk-fab { bottom: 96px; }
+@media (max-width: 900px) { body:has(.bk-walkin) .bk-fab { bottom: 236px; } }

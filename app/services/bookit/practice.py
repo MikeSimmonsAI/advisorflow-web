@@ -101,6 +101,8 @@ def reset(db: Session, prog, booking_user_id: str) -> Dict[str, Any]:
             db.query(BM.BookitReferralContact).filter(BM.BookitReferralContact.batch_id.in_(batch_ids)) \
                 .delete(synchronize_session=False)
             db.query(BM.BookitReferralBatch).filter(BM.BookitReferralBatch.id.in_(batch_ids)).delete(synchronize_session=False)
+        db.query(BM.BookitLovedOne).filter(BM.BookitLovedOne.lead_id.in_(old)).delete(synchronize_session=False)
+        db.query(BM.BookitWalkIn).filter(BM.BookitWalkIn.lead_id.in_(old)).delete(synchronize_session=False)
         for model in (BM.BookitQuote, BM.BookitInteraction, BM.BookitSale, BM.BookitDisposition, BM.BookitAudit, BM.BookitPaperwork,
                       BM.BookitServiceRequest, BM.BookitAssessment, BM.BookitOpportunity):
             db.query(model).filter(model.lead_id.in_(old)).delete(synchronize_session=False)

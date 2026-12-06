@@ -1,0 +1,153 @@
+{
+  "ui": [
+    [
+      "empty state",
+      "Recent Walk-Ins\nAdd walk-in\nNo walk-ins recorded today\nSaved visits appear here and in My Families."
+    ],
+    [
+      "focus on open",
+      "wi-first_name"
+    ],
+    [
+      "invalid phone",
+      "Mobile: enter a 10-digit US number, like (214) 555-0148.",
+      "Robert Testvisitor"
+    ],
+    [
+      "assigned locked for FSA",
+      true,
+      "Ann"
+    ],
+    [
+      "confirmation",
+      "Walk-in saved. Angela Testvisitor \u00b7 Robert Testvisitor, Mary Testvisitor \u2014 New family record created.\nAdd Another Visitor\nDismiss"
+    ],
+    [
+      "recent after refresh",
+      "Angela Testvisitor\nRobert Testvisitor \u00b7 Garden of Faith; Mary Testvisitor \u00b7 Garden of Peace\nDec 6, 2026 at 4:14 PM CST\nOpen"
+    ],
+    [
+      "family visits",
+      "Dec 6, 2026 at 4:14 PM CST \u00b7 assisted by Ann\nRobert Testvisitor (daughter) \u2014 Garden of Faith, section 12, lot 84, space 2\nMary Testvisitor (grandchild) \u2014 Garden of Peace\nOther family spaces here: Unsure \u00b7 Nearby spaces: Maybe later \u00b7 Contact: Not asked\n\nAsked where her father rests."
+    ],
+    [
+      "families filtered by garden",
+      "Angela Testvisitor\t+12145550148\t\u2014\t\u2014\t\u2014\tGarden of Faith, Garden of Peace\tOpen family"
+    ],
+    [
+      "repeat visit",
+      "Walk-in saved. Angela Testvisitor \u00b7 Garden of Faith \u2014 Visit added to the existing family record (matched by mobile).\nAdd Another Visitor\nDismiss"
+    ],
+    [
+      "cancel prompt",
+      "Leave without saving this visit? What you typed will be lost."
+    ],
+    [
+      "still on form after dismiss",
+      "Draft"
+    ],
+    [
+      "mobile width",
+      [
+        390,
+        390
+      ]
+    ],
+    [
+      "mobile form",
+      {
+        "footTop": 640,
+        "footBottom": 754,
+        "navTop": 779,
+        "lastBottom": 624,
+        "width": [
+          390,
+          390
+        ]
+      }
+    ],
+    [
+      "follow-up confirmation",
+      "Walk-in saved. Lee Testfamily \u00b7 Pat Testfamily \u2014 New family record created. Follow-up put on Bob's list for Dec 11, 2026 (time not specified). No message goes to the family.\nAdd Another Visitor\nDismiss"
+    ]
+  ],
+  "db": {
+    "angela leads": 1,
+    "visits": [
+      [
+        true,
+        "Ann",
+        "Ann",
+        "new",
+        "unsure",
+        "maybe_later",
+        "not_asked"
+      ],
+      [
+        true,
+        "Ann",
+        "Ann",
+        "linked",
+        null,
+        null,
+        "not_asked"
+      ],
+      [
+        false,
+        "SCI Admin",
+        "Bob",
+        "new",
+        null,
+        null,
+        "not_asked"
+      ]
+    ],
+    "loved ones": [
+      [
+        "Robert Testvisitor",
+        "Daughter",
+        "Garden of Faith",
+        "12",
+        "84",
+        "2"
+      ],
+      [
+        "Mary Testvisitor",
+        "Grandchild",
+        "Garden of Peace",
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        "Garden of Faith",
+        null,
+        null,
+        null
+      ],
+      [
+        "Pat Testfamily",
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "angela permissions": [
+      null,
+      null,
+      null
+    ],
+    "lee phone": null,
+    "lee follow-ups": [
+      [
+        "FU-f9983541-ede0-498e-816c-5366f65dc1e5",
+        "Bob"
+      ]
+    ],
+    "lee conversations": 1
+  }
+}

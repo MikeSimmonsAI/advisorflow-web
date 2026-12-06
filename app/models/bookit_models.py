@@ -537,3 +537,67 @@ class BookitQuote(Base):
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ── Dec 6: Front Desk Walk-In (owner's approved mockup) ─────────────────────
+
+WALKIN_SOURCE = "front_desk_walk_in"
+OTHER_SPACES = ("yes", "no", "unsure")
+NEARBY_INTEREST = ("yes", "maybe_later", "no", "not_asked")
+PERMISSION_STATUS = ("not_asked", "granted", "declined")
+CONTACT_METHODS = ("phone", "text", "email")
+
+
+class BookitWalkIn(Base):
+    """One front-desk visit. The visitor is an ordinary family record (Lead);
+    a person may visit many times. Interest and contact answers are stored as
+    fields (not notes) so they can be filtered later; nothing here sends."""
+    __tablename__ = "bookit_walk_ins"
+    __table_args__ = (UniqueConstraint("organization_id", "idempotency_key", name="uq_bookit_walkin_idem"),
+                      Index("ix_bookit_walkins_lead", "organization_id", "lead_id"),
+                      Index("ix_bookit_walkins_advisor", "organization_id", "assigned_advisor", "visited_at"))
+
+    id = Column(String, primary_key=True, default=_uuid)
+    organization_id = Column(String, nullable=False)
+    idempotency_key = Column(String, nullable=False)
+    lead_id = Column(String, nullable=False)                          # the visitor (family record)
+    source = Column(String, nullable=False, default=WALKIN_SOURCE)
+    visited_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    assisted_by = Column(String, nullable=True)                       # signed-in FSA (name)
+    assisted_by_user = Column(String, nullable=True)
+    assigned_advisor = Column(String, nullable=True)
+    other_spaces = Column(String, nullable=True)                      # yes | no | unsure | None
+    nearby_interest = Column(String, nullable=True)                   # yes | maybe_later | no | not_asked | None
+    permission_status = Column(String, nullable=False, default="not_asked")
+    permitted_channels = Column(Text, nullable=True)                  # JSON list: phone/text/email
+    preferred_contact = Column(String, nullable=True)
+    contact_declined = Column(Boolean, nullable=False, default=False)  # visitor declined to give contact info
+    notes = Column(Text, nullable=True)
+    match_status = Column(String, nullable=False, default="new")      # new | linked | review
+    match_note = Column(Text, nullable=True)
+    candidate_lead_ids = Column(Text, nullable=True)                  # JSON, when review is needed
+    follow_up_id = Column(String, nullable=True)
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class BookitLovedOne(Base):
+    """A loved one the visitor asked about, and where they rest. Unknown
+    location parts stay empty. A relative is information, never a recipient."""
+    __tablename__ = "bookit_loved_ones"
+    __table_args__ = (Index("ix_bookit_loved_ones_garden", "organization_id", "garden"),
+                      Index("ix_bookit_loved_ones_lead", "organization_id", "lead_id"))
+
+    id = Column(String, primary_key=True, default=_uuid)
+    organization_id = Column(String, nullable=False)
+    walk_in_id = Column(String, nullable=False, index=True)
+    lead_id = Column(String, nullable=False)                          # the visitor
+    position = Column(Integer, nullable=False, default=0)
+    deceased_name = Column(String, nullable=True)
+    relationship = Column(String, nullable=True)                      # the visitor is their ...
+    garden = Column(String, nullable=True)
+    section = Column(String, nullable=True)
+    lot = Column(String, nullable=True)
+    space = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
