@@ -338,7 +338,7 @@ def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, v
     if have is not None and str(have) == str(value or ""):
         return False
     db.add(E(organization_id=org, row_id=row_id, tab=tab, key=key, value=value, by_user_id=w.user_id,
-             by_name=w.name, created_at=datetime.utcnow()))
+             by_name=w.name or w.user_name, created_at=datetime.utcnow()))
     return True
 
 

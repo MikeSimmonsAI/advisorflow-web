@@ -1,0 +1,128 @@
+{
+  "ui": [
+    [
+      "vault save",
+      "Vault details saved Dec 6, 2026 at 3:18 PM CST by SCI Admin.\nDoes the family have this: No.\nFollow-up put on Ann's list for Dec 27, 2026 (time not specified). No message goes to the family."
+    ],
+    [
+      "vault reprice",
+      "Vault details saved Dec 6, 2026 at 3:18 PM CST by SCI Admin.\nThe family already has a follow-up (Dec 27, 2026 at 9:00 AM CST); this quote is on it. No second follow-up was made. It's assigned to Ann."
+    ],
+    [
+      "memorial sold",
+      "Memorial / marker details saved Dec 6, 2026 at 3:18 PM CST by SCI Admin.\nSale recorded in Sales & Revenue: $2,850.00.\nOpen sale"
+    ],
+    [
+      "memorial saved again",
+      "Nothing changed."
+    ],
+    [
+      "after refresh",
+      [
+        [
+          "Cemetery space",
+          "",
+          ""
+        ],
+        [
+          "Vault",
+          "Quoted \u00b7 Not sold$2,295.00",
+          "No"
+        ],
+        [
+          "Memorial / marker",
+          "Sold$2,850.00",
+          ""
+        ],
+        [
+          "Memorial additions",
+          "",
+          ""
+        ],
+        [
+          "Opening and Closing (O/C)",
+          "",
+          ""
+        ],
+        [
+          "PAF",
+          "",
+          ""
+        ],
+        [
+          "Travel",
+          "",
+          ""
+        ],
+        [
+          "Funeral arrangements",
+          "",
+          ""
+        ],
+        [
+          "Cremation arrangements",
+          "",
+          ""
+        ]
+      ]
+    ],
+    [
+      "vault history after refresh",
+      [
+        "Sun, Dec 6 \u00b7 $2,295.00 \u00b7 Quoted \u00b7 Not sold\nE2E standard vault \u00b7 SCI Admin \u00b7 saved Dec 6, 2026 at 3:18 PM CST",
+        "Sun, Dec 6 \u00b7 $2,495.00 \u00b7 Quoted \u00b7 Not sold\nE2E standard vault \u00b7 SCI Admin \u00b7 saved Dec 6, 2026 at 3:18 PM CST"
+      ]
+    ],
+    [
+      "sales page rows",
+      [
+        "Sun, Dec 6 | $2,850 | Closed | Evosys Appointment | SCI Admin | "
+      ]
+    ],
+    [
+      "sales page headline",
+      "$2,850"
+    ]
+  ],
+  "db": {
+    "vault revisions": [
+      [
+        1,
+        249500,
+        false,
+        "saved"
+      ],
+      [
+        2,
+        229500,
+        true,
+        "saved"
+      ]
+    ],
+    "memorial": [
+      [
+        1,
+        300000,
+        285000,
+        "a6e41f7d-df62-475d-9288-f00c23767252"
+      ]
+    ],
+    "sales": [
+      [
+        "a6e41f7d-df62-475d-9288-f00c23767252",
+        285000,
+        "closed"
+      ]
+    ],
+    "follow-up rows": [
+      [
+        "FU-91dfeec1-b162-4102-a163-6ba82dfdf075",
+        "Ann"
+      ]
+    ],
+    "conversations": 1,
+    "picked advisor": "Ann",
+    "appointment advisor": "Bob",
+    "quote audit rows": 3
+  }
+}

@@ -65,6 +65,22 @@ def day(v, label: str) -> Optional[date]:
         raise BookitError("%s: pick a date." % label, 422, field=FIELD_OF.get(label, label))
 
 
+def summary(q: Optional[BookitQuote]) -> Optional[str]:
+    """One plain line for history: offer · price · outcome (· final)."""
+    if q is None:
+        return None
+    if q.offered is False:
+        return "No offer made" + (": " + q.no_offer_notes if q.no_offer_notes else "")
+    parts = [q.offer_name or "Offer not named",
+             ("$" + format(q.quoted_cents / 100, ",.2f")) if q.quoted_cents is not None else "no amount",
+             status_of(q)[1]]
+    if q.outcome == "yes" and q.final_cents is not None:
+        parts.append("final $" + format(q.final_cents / 100, ",.2f"))
+    if q.outcome == "no" and q.reason:
+        parts.append(q.reason)
+    return " · ".join(parts)
+
+
 def status_of(q: Optional[BookitQuote]) -> Tuple[str, str]:
     if q is None or q.offered is None:
         return "not_quoted", "Not quoted"
@@ -267,9 +283,7 @@ def save(db: Session, prog, w: Who, appt: str, item: str, body: Dict[str, Any]) 
     if action == "corrected":
         q.created_at = datetime.utcnow()
     db.flush()
-    audit(db, org, w, "quote", q.id, action, item, cur.id if cur else None,
-          json.dumps({k: (str(v[k]) if v[k] is not None else None) for k in COMPARE})[:4000],
-          lead_id=b.lead_id)
+    audit(db, org, w, "quote", q.id, action, item, summary(cur) if cur else None, summary(q), lead_id=b.lead_id)
     lines = ["%s details saved %s by %s%s." % (label, ct_label(datetime.utcnow()), w.name or w.user_name,
                                                 " as a draft" if state == "draft" else "")] + lines
     if state == "draft" and v["offered"] is not None:
