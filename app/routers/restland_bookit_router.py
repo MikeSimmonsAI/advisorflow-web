@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.deps import get_db, require_tenant_user
 from app.models.models import User
 from app.routers.program_router import _program, _sees_program
-from app.services.bookit import alerts, assessment, availability, core, insights, network, sales, workflow
+from app.services.bookit import alerts, assessment, availability, core, insights, network, quick, sales, workflow
 from app.services.programs import restland_sheet as RS
 from app.services.programs import team_board as TB
 
@@ -172,6 +172,36 @@ def follow_up_message(row_id: str, body: Body, db: Session = Depends(get_db),
     return out
 
 
+@router.get("/appointments/quick")
+def appointment_quick(response: Response, ids: str = "", db: Session = Depends(get_db),
+                      user: User = Depends(require_tenant_user)):
+    """Row indicators for the worklist in one call (6 Block progress, sales, needs)."""
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    return quick.indicators(db, prog, w, [x for x in ids.split(",") if x])
+
+
+@router.post("/appointments/{row_id}/note")
+def appointment_note(row_id: str, body: Body, db: Session = Depends(get_db),
+                     user: User = Depends(require_tenant_user)):
+    prog, w = _ctx(db, user)
+    try:
+        return quick.add_note(db, prog, w, user.id, row_id, (body.data or {}).get("note", ""))
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/appointments/{row_id}/follow-up")
+def appointment_follow_up(row_id: str, body: Body, db: Session = Depends(get_db),
+                          user: User = Depends(require_tenant_user)):
+    prog, w = _ctx(db, user)
+    d = body.data or {}
+    try:
+        return quick.schedule_follow_up(db, prog, w, row_id, d.get("on", ""), d.get("action", ""))
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
 @router.get("/appointments/{row_id}")
 def appointment_detail(row_id: str, response: Response, db: Session = Depends(get_db),
                        user: User = Depends(require_tenant_user)):
@@ -197,6 +227,7 @@ def appointment_detail(row_id: str, response: Response, db: Session = Depends(ge
             "sales": [sales.to_dict(s, db.query(BookitSaleLine).filter_by(sale_id=s.id).all()) for s in ss],
             "attribution": workflow.attribution(db, prog, b.lead_id, row_id),
             "evo6": _appt_referrals(db, org, b.lead_id, row_id),
+            "notes": quick.notes(db, b.lead_id),
             "conversation": _conversation(db, b.lead_id)}
 
 
