@@ -120,6 +120,11 @@ def who(db: Session, prog, user, manager: bool) -> Who:
         # sees it, view only - even before BookIT is opened to the team.
         if not test.get("mirrors"):
             raise BookitError("Pick which advisor the test login shows (Management > Settings).", 403)
+        if test["mirrors"] == "Test Advisor":
+            # Practice mode (Dec 6): works for real, on practice families only.
+            from app.services.bookit import practice
+            practice.turn_on()
+            return Who(user, False, practice.NAME, m.id)
         return Who(user, False, test["mirrors"], m.id, view_only=True)
     sup = supervisor_of(prog, user)
     if sup is not None:
@@ -190,6 +195,8 @@ def is_view_only(db: Session, user) -> bool:
         if prog is None:
             continue
         t = cfg(prog).get("test_login") or {}
+        if t.get("user_id") == user.id and t.get("mirrors") == "Test Advisor":
+            return False                                  # practice mode: may change practice families
         if t.get("user_id") == user.id or supervisor_of(prog, user) is not None:
             return True
     return False
@@ -269,6 +276,9 @@ def notify(db: Session, org: str, recipient: str, kind: str, title: str, *, body
     """One notification per event (dedupe). Bodies stay short and carry no
     more family detail than the recipient may already see."""
     from app.models.bookit_models import BookitNotification as N
+    from app.services.bookit import practice as _pr
+    if _pr.active():
+        recipient = _pr.NAME                              # practice: never pages management or a real advisor
     key = dedupe or "%s:%s:%s:%s" % (kind, recipient, ref_type or "", ref_id or "")
     if db.query(N.id).filter(N.organization_id == org, N.dedupe_key == key).first():
         return False
@@ -312,6 +322,9 @@ def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, v
     (handoffs) leave it off so their edit still reaches the board."""
     import json as _json
     from app.models.program_models import HandoffPendingEdit as E, HandoffSheetRow as R
+    from app.services.bookit import practice as _pr
+    if _pr.active():
+        return _pr.write_field(db, org, tab, row_id, key, value)
     last = (db.query(E.value).filter(E.organization_id == org, E.row_id == row_id, E.tab == tab, E.key == key,
                                      E.applied_at.is_(None)).order_by(E.created_at.desc()).first())
     if last is not None:

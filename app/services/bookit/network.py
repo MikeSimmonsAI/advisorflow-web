@@ -294,6 +294,8 @@ def set_batch(db: Session, prog, w: Who, batch_id: str, body: Dict[str, Any]) ->
 
 def batches(db: Session, prog, w: Who, kind: Optional[str] = None) -> List[Dict[str, Any]]:
     q = db.query(BookitReferralBatch).filter(BookitReferralBatch.organization_id == prog.organization_id)
+    from app.services.bookit import practice as _pr
+    q = _pr.scope(q, BookitReferralBatch.origin_lead_id, db, prog.organization_id)
     if kind:
         q = q.filter(BookitReferralBatch.kind == kind)
     out = []
@@ -498,8 +500,10 @@ def reviews(db: Session, prog, w: Who) -> Dict[str, Any]:
     appts = TB.work(db, prog, person=None if w.manager else w.name)["appointments"]
     done = [a for a in appts if a.get("lead_id") and (a.get("outcome") or a.get("status")) == "Showed"]
     done.sort(key=lambda a: ((a.get("date") or ""), a.get("time") or ""), reverse=True)
-    nets = db.query(BookitReferralBatch).filter(BookitReferralBatch.organization_id == org,
-                                                BookitReferralBatch.kind == "evo6").all()
+    from app.services.bookit import practice as _pr
+    nets = _pr.scope(db.query(BookitReferralBatch).filter(BookitReferralBatch.organization_id == org,
+                                                          BookitReferralBatch.kind == "evo6"),
+                     BookitReferralBatch.origin_lead_id, db, org).all()
     by_appt = {b.source_appointment_id: b for b in nets if b.source_appointment_id}
     by_lead = {b.origin_lead_id: b for b in nets if b.origin_lead_id and not b.source_appointment_id}
     pta = {p.lead_id: p.pta_status for p in db.query(BookitPaperwork).filter(

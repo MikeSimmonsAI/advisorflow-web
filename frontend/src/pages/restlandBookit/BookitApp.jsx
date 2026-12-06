@@ -143,6 +143,7 @@ export default function BookitApp() {
         </aside>
         <main className="bk-main">
           <div className="bk-page">
+            {me?.practice && <PracticeBanner />}
             {me?.me?.view_only && !supervisor && <div className="bk-alert" style={{ marginBottom: 16 }}><b>Test login</b> - you're seeing BookIT exactly as <b>{me.me.name}</b> sees it. View only: nothing you click here changes anything.</div>}
             {me && head && <div className="bk-toolbar">
               <div><p className="muted">Restland · {manager ? head[2] : head[1]}</p><h1>{head[0]}</h1></div>
@@ -199,4 +200,15 @@ export default function BookitApp() {
       </div>
     </Bk.Provider>
   )
+}
+
+function PracticeBanner() {
+  const [busy, setBusy] = React.useState(false)
+  const reset = async () => {
+    if (busy || !window.confirm('Start over with fresh practice families? Everything you did in practice mode is cleared.')) return
+    setBusy(true)
+    try { await api.post('/restland-bookit/practice/reset', {}); window.location.reload() } finally { setBusy(false) }
+  }
+  return <div className="bk-alert" style={{ marginBottom: 16 }}><b>Practice mode</b> - these families are made up. Everything works, nothing is ever texted or emailed, and none of it shows on the team's lists or reports.
+    <button className="bk-btn" style={{ marginLeft: 12 }} onClick={reset} disabled={busy}>Start over</button></div>
 }

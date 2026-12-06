@@ -230,6 +230,8 @@ def correct(db: Session, org: str, w: Who, sale_id: str, body: Dict[str, Any]) -
 
 def visible(db: Session, org: str, w: Who, status: Optional[str] = None):
     q = db.query(BookitSale).filter(BookitSale.organization_id == org)
+    from app.services.bookit import practice as _pr
+    q = _pr.scope(q, BookitSale.lead_id, db, org)
     if status:
         q = q.filter(BookitSale.status == status)
     rows = q.order_by(BookitSale.created_at.desc()).all()

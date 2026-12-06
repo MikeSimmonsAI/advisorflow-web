@@ -153,8 +153,8 @@ def set_test_login(db: Session, prog, w: Who, actor, email: Optional[str], mirro
     c = cfg(prog)
     t = dict(c.get("test_login") or {})
     if mirrors is not None:
-        if mirrors not in team_names(db, org) or mirrors == TEST_NAME:
-            raise BookitError("Pick someone on the team.")
+        if mirrors != TEST_NAME and mirrors not in team_names(db, org):
+            raise BookitError("Pick someone on the team, or practice mode.")
         t["mirrors"] = mirrors
     if email:
         m = db.query(M).filter(M.organization_id == org, M.name == TEST_NAME).first()
@@ -179,6 +179,10 @@ def set_test_login(db: Session, prog, w: Who, actor, email: Optional[str], mirro
     audit(db, org, w, "test_login", t["member_id"], "update", "test_login", (c.get("test_login") or {}), t)
     c["test_login"] = t
     save_cfg(db, prog, c)
+    if t.get("mirrors") == TEST_NAME:
+        from app.services.bookit import practice
+        if not practice.lead_ids(db, org):
+            practice.reset(db, prog, getattr(prog, "booking_user_id", None) or t.get("user_id") or actor.id)
     return test_login(db, prog)
 
 
