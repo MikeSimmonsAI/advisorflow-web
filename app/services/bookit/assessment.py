@@ -111,6 +111,16 @@ def _products(raw: Any, have: Dict[str, Any]) -> Dict[str, Any]:
                 raise BookitError("%s: say why the need is resolved." % ASSESS_PRODUCT_LABELS[k])
         if "follow_up" in row:
             cur["follow_up"] = bool(row["follow_up"])
+        if "has" in row:
+            # "Does the family have this?" (Dec 6 drawer). Separate from the
+            # coverage status and from any sale; None = not answered.
+            hv = row["has"] or None
+            if hv is not None and hv not in ("yes", "no", "na"):
+                raise BookitError("%s: pick Yes, No or Not applicable." % ASSESS_PRODUCT_LABELS[k])
+            if hv is None:
+                cur.pop("has", None)
+            else:
+                cur["has"] = hv
     return out
 
 

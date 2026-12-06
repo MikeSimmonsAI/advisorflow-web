@@ -485,3 +485,55 @@ class BookitInteraction(Base):
     official_pending_since = Column(DateTime, nullable=True)
     official_version = Column(Integer, nullable=True)                 # the version that was confirmed
     official_ref = Column(String, nullable=True)
+
+
+# ── Dec 6: quote & outcome per reviewed item (owner's approved drawer) ──────
+
+QUOTE_OUTCOMES = ("yes", "no", "pending")
+QUOTE_REASONS = ("Price / budget", "Timing", "Talk to family", "Not interested", "Purchased elsewhere", "Other")
+QUOTE_STATES = ("draft", "saved")
+OWNERSHIP = ("yes", "no", "na")
+
+
+class BookitQuote(Base):
+    """One revision of the quote for one item (an ASSESS_ALL key) at one
+    appointment. Saved revisions are never edited: a later change makes a new
+    revision that points back to it, so earlier offers and prices stay in
+    history. A draft revision may be corrected in place. Only a BookitSale
+    is revenue; `sale_id` links the sale this quote turned into."""
+    __tablename__ = "bookit_quotes"
+    __table_args__ = (Index("ix_bookit_quotes_item", "organization_id", "appointment_id", "item"),
+                      Index("ix_bookit_quotes_lead", "organization_id", "lead_id"))
+
+    id = Column(String, primary_key=True, default=_uuid)
+    organization_id = Column(String, nullable=False)
+    appointment_id = Column(String, nullable=False)
+    lead_id = Column(String, nullable=True)
+    item = Column(String, nullable=False)
+    revision = Column(Integer, nullable=False, default=1)
+    supersedes_id = Column(String, nullable=True)
+    state = Column(String, nullable=False, default="draft")           # draft | saved
+    current = Column(Boolean, nullable=False, default=True)           # the latest revision of this item
+    offered = Column(Boolean, nullable=True)                          # None = not answered
+    no_offer_notes = Column(Text, nullable=True)
+    offer_name = Column(String, nullable=True)
+    offer_details = Column(Text, nullable=True)
+    quoted_cents = Column(Integer, nullable=True)                     # None = no amount entered (0 is a real $0)
+    quote_date = Column(Date, nullable=True)
+    outcome = Column(String, nullable=True)                           # yes | no | pending | None
+    reason = Column(String, nullable=True)
+    reason_detail = Column(Text, nullable=True)
+    target_cents = Column(Integer, nullable=True)
+    next_step = Column(Text, nullable=True)
+    follow_up_on = Column(Date, nullable=True)
+    assigned_advisor = Column(String, nullable=True)
+    pricing_notes = Column(Text, nullable=True)
+    final_cents = Column(Integer, nullable=True)
+    sale_date = Column(Date, nullable=True)
+    contract_ref = Column(String, nullable=True)
+    sale_id = Column(String, nullable=True)
+    follow_up_id = Column(String, nullable=True)
+    advisor = Column(String, nullable=True)                           # who entered this revision
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

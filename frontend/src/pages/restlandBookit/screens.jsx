@@ -2444,7 +2444,8 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
   const outcomeRef = useRef(null)
   const [sec, setSec] = useState({ outcome: '', review: '' })   // '', 'saved', 'failed'
   const [busy, setBusy] = useState(false)
-  const reviewHas = vv => ['arrangements_reviewed', 'needs_discussed', 'customer_facts', 'questions', 'decision', 'next_action', 'next_on',
+  const [itemsAnswered, setItemsAnswered] = useState(0)
+  const reviewHas = vv => itemsAnswered > 0 || ['general_notes', 'arrangements_reviewed', 'needs_discussed', 'customer_facts', 'questions', 'decision', 'next_action', 'next_on',
     'attendees', 'about_person', 'reason_waiting', 'concerns', 'recommendations', 'promised', 'coverage_confirmed', 'unresolved_questions', 'internal_notes']
     .some(k => vv && (Array.isArray(vv[k]) ? vv[k].length : vv[k]))
   const saveAll = async () => {
@@ -2491,31 +2492,16 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
         <Results I={I} />
         {!ro && <section className="bk-card"><h2>Outcome <SecState s={sec.outcome} dirty={outcomeRef.current?.dirty} /></h2>
           <UpdateBlock d={d} onSaved={() => {}} setMode={onShortcut} startOutcome={startOutcome} compact registerSave={x => { outcomeRef.current = x }} /></section>}
-        <section className="bk-card"><h2>Review <SecState s={sec.review} dirty={I.dirty.current} /></h2>
-          <Area label="What you discussed" value={v.arrangements_reviewed} onChange={x => s('arrangements_reviewed', x)} rows={3} />
-          <div className="bk-grid g2">
-            <Pick label="Family's decision" value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} />
-            <Line label="Reason for waiting" value={v.reason_waiting} onChange={x => s('reason_waiting', x)} ph="e.g. wants pricing first" /></div>
-        </section>
-        <section className="bk-card"><h2>Next action</h2>
-          <div className="bk-grid g3">
-            <Pick label="What happens next" value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} />
-            <Line label="Follow-up date" type="date" min={today()} value={v.next_on} onChange={x => s('next_on', x)} />
-            <div className="bk-field"><label>Owner</label><div className="bk-static">{d.assigned || 'Unassigned'}</div></div></div>
-          {v.next_on && <Line label="What the follow-up is for" value={v.next_detail} onChange={x => s('next_detail', x)} ph="e.g. opening & closing pricing" />}
-          {v.next_on && <p className="faint">Saving puts a follow-up on {d.assigned || "the advisor"}'s list for that date (time not specified). It doesn't message the family.</p>}
-        </section>
+        <HaveNeedTable apptId={id} ro={ro} owner={d.assigned} onCount={setItemsAnswered} />
         <details className="bk-card bk-sec"><summary>People and topics{v.attendees || v.about_person || v.topics?.length ? ' ✓' : ''}</summary>
           <div className="bk-grid g2">
             <Line label="Who attended / gave information" value={v.attendees} onChange={x => s('attendees', x)} />
             <Line label="Whose arrangements" value={v.about_person} onChange={x => s('about_person', x)} ph="e.g. Belinda (her own plans)" /></div>
           <Chips label="Topics discussed" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
           <div className="bk-field"><label>When did this conversation happen? (if not just now)</label><input type="datetime-local" value={I.occurred} onChange={e => I.setOccurred(e.target.value)} /></div></details>
-        <details className="bk-card bk-sec"><summary>What they have and need</summary><CoverageTable apptId={id} ro={ro} onAddNeed={() => onShortcut('need')} />
-          <div className="bk-grid g2">
-            <Area label="Coverage confirmed (seen or verified)" value={v.coverage_confirmed} onChange={x => s('coverage_confirmed', x)} rows={2} />
-            <Area label="Still unknown / not confirmed" value={v.unresolved_questions} onChange={x => s('unresolved_questions', x)} rows={2} hint="Not seeing it in BookIT doesn't mean they don't have it." /></div>
-          <Area label="Needs discussed" value={v.needs_discussed} onChange={x => s('needs_discussed', x)} rows={2} /></details>
+        <details className="bk-card bk-sec" open={!!v.general_notes}><summary>Supporting notes{v.general_notes ? ' ✓' : ''} <SecState s={sec.review} dirty={I.dirty.current} /></summary>
+          <Area label="General appointment notes (optional)" value={v.general_notes} onChange={x => s('general_notes', x)} rows={3}
+            hint="Only what applies to the whole visit. Offers, prices, outcomes and follow-ups go in each item's Details." /></details>
         <details className="bk-card bk-sec"><summary>Questions, concerns and promises</summary>
           <div className="bk-grid g2">
             <Area label="Their questions" value={v.questions} onChange={x => s('questions', x)} rows={2} />
@@ -2536,6 +2522,7 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
       <dt>Family</dt><dd>{a.family}</dd>{me.me.manager && <><dt>Phone</dt><dd>{a.phone || '—'}</dd><dt>Email</dt><dd>{a.email || '—'}</dd></>}
       {a.home_address && <><dt>Home address</dt><dd>{a.home_address}</dd></>}
       <dt>Came from</dt><dd>{label(d.attribution?.acquisition_source)}</dd><dt>Family's advisor</dt><dd>{d.case_owner || d.assigned || '—'}</dd></dl></section>}
+    {tab === 'family' && <OpenQuotes leadId={d.lead_id} ro={ro} />}
     {tab === 'documents' && <PaperworkCard leadId={d.lead_id} apptId={id} ro={ro} />}
     {tab === 'history' && <section className="bk-card"><h2>History<small>newest first · Central time</small></h2><Timeline leadId={d.lead_id} limit={40} /></section>}
   </div>
@@ -2637,6 +2624,7 @@ function FollowUpWorkspace({ id, onClose }) {
     <div className="bk-ws-2">
       <div className="bk-ws-main">
         <Results I={I} />
+        <OpenQuotes leadId={f.lead_id} ro={ro} />
         <section className="bk-card"><h2><span className="step">1</span>What happened?</h2>
           <div className="bk-grid g2">
             <div><Pick label="Contact result" req value={v.contact_result} onChange={x => s('contact_result', x)} opts={opts.contact_results} />{err('contact_result')}</div>
@@ -2754,4 +2742,179 @@ export function byUrgencyField(list, urgOf) {
     if (dx !== dy) return dx < dy ? -1 : 1
     return String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0
   })
+}
+
+// ── "What they have and need" + Quote & outcome drawer (owner's approved mockup, Dec 6) ──
+//
+// Three separate answers per item: does the family have it, was an offer
+// made, did it sell. Each item's answers and details save on their own;
+// Save review still saves the outcome and the review.
+
+const QSTAT = { not_quoted: ['Not quoted', ''], not_offered: ['No offer made', ''], draft: ['Draft quote', 'gold'],
+  pending: ['Quoted · Pending', 'info'], not_sold: ['Quoted · Not sold', 'gold'], sold: ['Sold', 'ok'] }
+const qusd = c => c == null ? '' : '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const amt = c => c == null ? '' : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function HaveNeedTable({ apptId, ro, owner, onCount }) {
+  const { say } = useBk()
+  const [d, , setD] = useData(R + '/appointments/' + encodeURIComponent(apptId) + '/quotes', [apptId])
+  const answered = d ? d.items.filter(x => x.has || x.status !== 'not_quoted').length : 0
+  useEffect(() => { if (onCount) onCount(answered) }, [answered])          // eslint-disable-line react-hooks/exhaustive-deps
+  const [open, setOpen] = useState(null)
+  const [busy, setBusy] = useState('')
+  if (!d) return <section className="bk-card"><Skeleton rows={5} /></section>
+  const reload = () => api.get(R + '/appointments/' + encodeURIComponent(apptId) + '/quotes').then(setD).catch(() => {})
+  const setHas = async (item, has) => {
+    setBusy(item)
+    try {
+      const r = await api.put(R + '/appointments/' + encodeURIComponent(apptId) + '/ownership/' + item, { data: { has, assessment_version: d.assessment_version } })
+      setD({ ...d, assessment_version: r.assessment_version, items: d.items.map(x => x.item === item ? { ...x, has: r.has } : x) })
+    } catch (e) { say((e.message || 'Not saved') + ' Nothing changed.', true); reload() }
+    setBusy('')
+  }
+  const cur = open && d.items.find(x => x.item === open)
+  return <section className="bk-card bk-havenee"><h2>What they have and need</h2>
+    <table className="bk-hn"><thead><tr><th>Item</th><th>Does the family have this?</th><th>Quote</th><th>Details</th></tr></thead>
+      <tbody>{d.items.map(it => { const [t, k] = QSTAT[it.status] || QSTAT.not_quoted
+        return <tr key={it.item} className={open === it.item ? 'on' : ''}>
+          <td className="it">{it.label}</td>
+          <td><fieldset className="bk-yn" disabled={ro || busy === it.item}><legend className="sr">Does the family have {it.label}?</legend>
+            {[['yes', 'Yes'], ['no', 'No'], ['na', 'N/A']].map(([v, l]) => <label key={v}><input type="radio" name={'has-' + apptId + '-' + it.item}
+              checked={it.has === v} onChange={() => setHas(it.item, v)} />{l}</label>)}</fieldset></td>
+          <td className="qs">{it.status !== 'not_quoted' && <span className={'bk-pill ' + k}>{t}</span>}
+            {it.quote?.offered && (it.quote.final_cents ?? it.quote.quoted_cents) != null && <span className="amt">{qusd(it.quote.final_cents ?? it.quote.quoted_cents)}</span>}</td>
+          <td><button className={'bk-btn sm' + (open === it.item ? ' pri' : '')} onClick={() => setOpen(it.item)} aria-label={'Details for ' + it.label}>Details<Icon name="chev" /></button></td></tr> })}</tbody></table>
+    <p className="faint">Unanswered items stay unselected. Item answers and details save on their own; <b>Save review</b> saves the outcome and the review.</p>
+    {cur && <QuoteDrawer apptId={apptId} it={cur} ro={ro} owner={owner}
+      onSaved={x => setD(dd => ({ ...dd, items: dd.items.map(y => y.item === x.item ? { ...x, has: y.has } : y) }))}
+      onHas={v => setHas(cur.item, v)} onClose={() => setOpen(null)} />}
+  </section>
+}
+
+function qForm(q) {
+  if (!q) return { offered: '', offer_name: '', offer_details: '', quoted_amount: '', quote_date: today(), outcome: '', reason: '', reason_detail: '',
+    target_amount: '', follow_up_on: '', assigned_advisor: '', next_step: '', pricing_notes: '', final_amount: '', sale_date: '', contract_ref: '', no_offer_notes: '' }
+  return { offered: q.offered === true ? 'yes' : q.offered === false ? 'no' : '', offer_name: q.offer_name || '', offer_details: q.offer_details || '',
+    quoted_amount: amt(q.quoted_cents), quote_date: q.quote_date || '', outcome: q.outcome || '', reason: q.reason || '', reason_detail: q.reason_detail || '',
+    target_amount: amt(q.target_cents), follow_up_on: q.follow_up_on || '', assigned_advisor: q.assigned_advisor || '', next_step: q.next_step || '',
+    pricing_notes: q.pricing_notes || '', final_amount: amt(q.final_cents), sale_date: q.sale_date || '', contract_ref: q.contract_ref || '', no_offer_notes: q.no_offer_notes || '' }
+}
+
+function QuoteDrawer({ apptId, it, ro, owner, onSaved, onHas, onClose }) {
+  const { me, go } = useBk()
+  const q = it.quote
+  const [v, setV] = useState(() => qForm(q))
+  const [base, setBase] = useState(q ? q.id : null)
+  const [initial, setInitial] = useState(() => JSON.stringify(qForm(q)))
+  const [errs, setErrs] = useState({})
+  const [res, setRes] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [peek, setPeek] = useState(null)
+  const panel = useRef(null)
+  const bodyRef = useRef(null)
+  useEffect(() => { if (res && bodyRef.current) bodyRef.current.scrollTop = 0 }, [res])
+  const dirty = JSON.stringify(v) !== initial
+  useEffect(() => { panel.current?.focus() }, [it.item])
+  const tryClose = () => { if (!dirty || window.confirm('Discard the changes in ' + it.label + ' details? Nothing in them is saved.')) onClose() }
+  useEffect(() => { const k = e => { if (e.key === 'Escape') tryClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) })
+  const s = (k, x) => { setV(o => ({ ...o, [k]: x })); setErrs(o => ({ ...o, [k]: undefined })) }
+  const team = me.team && me.team.length ? me.team : [me.me.name || owner].filter(Boolean)
+  const save = async () => {
+    if (busy) return
+    setBusy(true); setRes(null)
+    try {
+      const r = await api.put(R + '/appointments/' + encodeURIComponent(apptId) + '/quotes/' + it.item, { data: { ...v, base_id: base } })
+      const nq = r.item.quote
+      setBase(nq ? nq.id : null)
+      const f = qForm(nq); setV(f); setInitial(JSON.stringify(f))
+      setErrs(r.fields || {})
+      setRes({ ok: r.saved === 'saved' || r.unchanged, lines: r.results || [], sale: r.sale })
+      onSaved(r.item)
+    } catch (e) {
+      const fld = e.detail && e.detail.field
+      if (fld) setErrs(o => ({ ...o, [fld]: e.message }))
+      setRes({ ok: false, lines: [(e.message || 'Not saved.') + ' Your entries are still here.'] })
+    }
+    setBusy(false)
+  }
+  const [t, k] = QSTAT[it.status] || QSTAT.not_quoted
+  const fld = (key, l, children, wide) => <div className={'bk-field gold' + (wide ? ' wide' : '') + (errs[key] ? ' bad' : '')}>{l && <label htmlFor={'q-' + key}>{l}</label>}{children}
+    {errs[key] && <div className="bk-err" role="alert">{errs[key]}</div>}</div>
+  const seg = (name, value, opts, l) => <div className="bk-seg2" role="radiogroup" aria-label={l}>{opts.map(([val, txt]) =>
+    <button key={val} type="button" role="radio" aria-checked={value === val} className={value === val ? 'on' : ''} disabled={ro} onClick={() => s(name, value === val ? '' : val)}>{txt}</button>)}</div>
+  const sold = it.status === 'sold' && q?.sale_id
+  return <div className="bk-qd-wrap" onMouseDown={e => { if (e.target === e.currentTarget) tryClose() }}>
+    <aside className="bk-qd" role="dialog" aria-modal="false" aria-labelledby="qd-title" tabIndex={-1} ref={panel}>
+      <header><div><h2 id="qd-title">{it.label} · Details</h2><small>Quote &amp; outcome</small></div>
+        <button className="bk-x" onClick={tryClose} aria-label="Close details"><Icon name="x" /></button></header>
+      <div className="bk-qd-body" ref={bodyRef}>
+        <div className="bk-qd-top">{q ? <span className="faint">Revision {q.revision}{q.state === 'draft' ? ' (draft)' : ''} · {q.advisor || 'Not recorded'}</span> : <span className="faint">Nothing saved for this item yet</span>}
+          <span className={'bk-pill ' + k}>{t}</span></div>
+        {res && <div className={'bk-saveres ' + (res.ok ? 'ok' : 'bad')} role="status">{res.lines.map((l, i) => <div key={i}>{l}</div>)}
+          {res.sale?.id && <button className="bk-btn sm" onClick={() => go('sales?open=' + res.sale.id)}>Open sale</button>}</div>}
+        <div className="bk-qd-q"><span>Does the family have this?</span>
+          <fieldset className="bk-yn" disabled={ro}><legend className="sr">Does the family have {it.label}?</legend>{[['yes', 'Yes'], ['no', 'No'], ['na', 'N/A']].map(([val, l]) =>
+            <label key={val}><input type="radio" name={'qd-has-' + it.item} checked={it.has === val} onChange={() => onHas(val)} />{l}</label>)}</fieldset></div>
+        <p className="faint sm">Saved as soon as you pick it. Separate from whether anything was offered or sold.</p>
+        <div className="bk-qd-q"><span>Was an offer made?</span>{seg('offered', v.offered, [['yes', 'Yes'], ['no', 'No']], "Was an offer made")}</div>
+        {errs.offered && <div className="bk-err">{errs.offered}</div>}
+        {v.offered === 'no' && fld('no_offer_notes', "Why not? (optional)", <textarea id="q-no_offer_notes" rows={2} value={v.no_offer_notes} onChange={e => s('no_offer_notes', e.target.value)} disabled={ro} />)}
+        {v.offered === 'yes' && <>
+          {fld('offer_name', "What did you offer?", <input id="q-offer_name" value={v.offer_name} onChange={e => s('offer_name', e.target.value)} disabled={ro} placeholder="Product or service" />)}
+          {fld('offer_details', "Offer details", <textarea id="q-offer_details" rows={2} value={v.offer_details} onChange={e => s('offer_details', e.target.value)} disabled={ro} placeholder="Quantity, what's included, terms" />)}
+          <div className="bk-grid g2">
+            {fld('quoted_amount', "Quoted amount", <input id="q-quoted_amount" inputMode="decimal" value={v.quoted_amount} onChange={e => s('quoted_amount', e.target.value)} disabled={ro} placeholder="$0.00" />)}
+            {fld('quote_date', "Quote date", <input id="q-quote_date" type="date" value={v.quote_date} onChange={e => s('quote_date', e.target.value)} disabled={ro} />)}</div>
+          <div className="bk-qd-q"><span>Did it sell?</span>{seg('outcome', v.outcome, [['yes', 'Yes'], ['no', 'No'], ['pending', 'Pending']], "Did it sell")}</div>
+          {errs.outcome && <div className="bk-err">{errs.outcome}</div>}
+          {v.outcome === 'no' && <>
+            <div className="bk-grid g2">
+              {fld('reason', "Why didn't it sell?", <select id="q-reason" value={v.reason} onChange={e => s('reason', e.target.value)} disabled={ro}><option value="">Choose…</option>
+                {['Price / budget', 'Timing', 'Talk to family', 'Not interested', 'Purchased elsewhere', 'Other'].map(o => <option key={o}>{o}</option>)}</select>)}
+              {fld('target_amount', "Family's target price (optional)", <input id="q-target_amount" inputMode="decimal" value={v.target_amount} onChange={e => s('target_amount', e.target.value)} disabled={ro} placeholder="$0.00" />)}</div>
+            {fld('reason_detail', "Additional explanation", <textarea id="q-reason_detail" rows={2} value={v.reason_detail} onChange={e => s('reason_detail', e.target.value)} disabled={ro} />)}</>}
+          {v.outcome === 'pending' && fld('next_step', "Next step / notes", <textarea id="q-next_step" rows={2} value={v.next_step} onChange={e => s('next_step', e.target.value)} disabled={ro} />)}
+          {(v.outcome === 'no' || v.outcome === 'pending') && <div className="bk-grid g2">
+            {fld('follow_up_on', "Follow-up date", <input id="q-follow_up_on" type="date" value={v.follow_up_on} onChange={e => s('follow_up_on', e.target.value)} disabled={ro} />)}
+            {fld('assigned_advisor', "Assigned advisor", <select id="q-assigned_advisor" value={v.assigned_advisor || owner || ''} onChange={e => s('assigned_advisor', e.target.value)} disabled={ro || !me.me.manager}>
+              {[...new Set([owner, ...team].filter(Boolean))].map(n => <option key={n}>{n}</option>)}</select>)}</div>}
+          {v.outcome === 'yes' && <div className="bk-grid g2">
+            {fld('final_amount', "Final sale amount", <input id="q-final_amount" inputMode="decimal" value={v.final_amount} onChange={e => s('final_amount', e.target.value)} disabled={ro} placeholder="$0.00" />)}
+            {fld('sale_date', "Sale date", <input id="q-sale_date" type="date" value={v.sale_date} onChange={e => s('sale_date', e.target.value)} disabled={ro} />)}
+            {fld('contract_ref', "Contract / reference (optional)", <input id="q-contract_ref" value={v.contract_ref} onChange={e => s('contract_ref', e.target.value)} disabled={ro} />)}</div>}
+          {fld('pricing_notes', "Pricing notes", <textarea id="q-pricing_notes" rows={2} value={v.pricing_notes} onChange={e => s('pricing_notes', e.target.value)} disabled={ro} />)}</>}
+        <section className="bk-qh"><h3>Quote history</h3>
+          {it.history.length ? it.history.map(h => <div key={h.id} className="bk-qh-row">
+            <button className="bk-qh-btn" onClick={() => setPeek(peek === h.id ? null : h.id)} aria-expanded={peek === h.id}>
+              <b>{h.quote_date ? fmtDate(h.quote_date) : 'No date'} · {h.offered ? (h.quoted_cents != null ? qusd(h.quoted_cents) : 'No amount') : 'No offer'} · {h.status_label}</b>
+              <span className="faint">{h.offer_name || ''}{h.offer_name ? ' · ' : ''}{h.advisor || 'Not recorded'} · saved {h.created_label}</span></button>
+            {peek === h.id && <dl className="bk-qh-d">{[['Offer details', h.offer_details], ['Reason', [h.reason, h.reason_detail].filter(Boolean).join(' — ')],
+              ['Family target', qusd(h.target_cents)], ['Final sale', qusd(h.final_cents)], ['Sale date', h.sale_date && fmtDate(h.sale_date)],
+              ['Follow-up', h.follow_up_on && fmtDate(h.follow_up_on)], ['Pricing notes', h.pricing_notes], ['Why no offer', h.no_offer_notes]].filter(x => x[1]).map(([a, b]) =>
+              <React.Fragment key={a}><dt>{a}</dt><dd>{b}</dd></React.Fragment>)}</dl>}</div>)
+            : <p className="faint">No saved quotes yet.</p>}
+          <p className="faint sm">Saving a change to a saved quote adds a new entry; earlier offers and prices stay here. A draft is corrected in place.</p></section>
+        {sold ? <div className="bk-qd-sale">Sold for {qusd(q.final_cents)} (quoted {qusd(q.quoted_cents)}). <button className="bk-btn sm" onClick={() => go('sales?open=' + q.sale_id)}>Open sale</button></div>
+          : <div className="bk-qd-sale faint">Sold? Choose Yes under "Did it sell?" and add the final amount: saving records it in Sales &amp; Revenue.</div>}
+      </div>
+      <footer><button className="bk-btn" onClick={tryClose}>Cancel</button>
+        {!ro && <button className="bk-btn pri" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save details'}</button>}</footer>
+    </aside></div>
+}
+
+export function OpenQuotes({ leadId, ro }) {
+  const [d, , setD] = useData(leadId ? R + '/families/' + encodeURIComponent(leadId) + '/open-quotes' : null, [leadId])
+  const [open, setOpen] = useState(null)
+  if (!leadId || !d || !d.items.length) return null
+  const cur = open && d.items.find(x => x.appointment_id + x.item === open)
+  return <section className="bk-card bk-sec"><h2>Open quotes<small>{d.items.length} not sold yet</small></h2>
+    {d.items.map(it => <div key={it.appointment_id + it.item} className="bk-oq">
+      <div><b>{it.label}: {it.quote.offer_name}</b> · {qusd(it.quote.quoted_cents)} on {it.quote.quote_date ? fmtDate(it.quote.quote_date) : '?'}
+        <div className="sub">{it.status_label}{it.quote.reason ? ' · ' + it.quote.reason : ''}{it.quote.target_cents != null ? ' · family target ' + qusd(it.quote.target_cents) : ''}
+          {it.quote.pricing_notes ? ' · ' + it.quote.pricing_notes : ''}{it.history.length > 1 ? ' · ' + it.history.length + ' quotes in history' : ''}</div></div>
+      <button className="bk-btn sm" onClick={() => setOpen(it.appointment_id + it.item)}>Details</button></div>)}
+    {cur && <QuoteDrawer apptId={cur.appointment_id} it={cur} ro={ro}
+      onSaved={x => setD(dd => ({ ...dd, items: dd.items.map(y => y.appointment_id + y.item === open ? { ...x, appointment_id: y.appointment_id, has: y.has } : y) }))}
+      onHas={() => {}} onClose={() => setOpen(null)} />}
+  </section>
 }

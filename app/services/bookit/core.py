@@ -26,9 +26,10 @@ MANAGEMENT = "*management*"
 
 
 class BookitError(Exception):
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, field: Optional[str] = None):
         super().__init__(message)
         self.status = status
+        self.field = field                               # the form field the message belongs beside
 
 
 def cfg(prog) -> Dict[str, Any]:

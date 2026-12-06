@@ -56,6 +56,7 @@ REVIEW_FIELDS = {
     "decision": (80, ("one", FAMILY_DECISIONS)), "reason_waiting": (2000, "text"), "promised": (2000, "text"),
     "next_action": (80, ("one", NEXT_ACTIONS)), "next_on": (10, "date"), "next_detail": (500, "text"),
     "internal_notes": (4000, "text"), "customer_facts": (3000, "text"),
+    "general_notes": (4000, "text"),                     # Dec 6: one optional note for the whole visit
 }
 SYSTEM_ACTIONS = ("System answers/clarifies question", "System provides verified information",
                   "System follows up on pricing/options", "System offers appointment options",
@@ -97,7 +98,20 @@ def clean(kind: str, raw: Any) -> Dict[str, Any]:
     return out
 
 
-def missing_for_submit(kind: str, d: Dict[str, Any]) -> List[str]:
+def _items_recorded(db: Session, org: str, rec) -> bool:
+    """Anything recorded for this appointment's items (an ownership answer or a quote)."""
+    from app.models.bookit_models import BookitAssessment, BookitQuote
+    appt = getattr(rec, "appointment_id", None)
+    if not appt:
+        return False
+    if db.query(BookitQuote.id).filter(BookitQuote.organization_id == org, BookitQuote.appointment_id == appt).first():
+        return True
+    a = db.query(BookitAssessment).filter(BookitAssessment.organization_id == org,
+                                          BookitAssessment.appointment_id == appt).first()
+    return bool(a and any((v or {}).get("has") or (v or {}).get("status") for v in json.loads(a.products_json or "{}").values()))
+
+
+def missing_for_submit(kind: str, d: Dict[str, Any], items_recorded: bool = False) -> List[str]:
     """What a submitted update must say (drafts may be partial)."""
     miss = []
     if kind == "follow_up":
@@ -127,9 +141,11 @@ def missing_for_submit(kind: str, d: Dict[str, Any]) -> List[str]:
         if not (d.get("what_said") or d.get("questions") or d.get("agreed_steps")):
             miss.append("what happened / what they said")
     else:
-        if not (d.get("arrangements_reviewed") or d.get("needs_discussed") or d.get("customer_facts")
-                or d.get("questions")):
-            miss.append("what was discussed")
+        # Dec 6: the items in "What they have and need" carry the review now;
+        # general notes are optional.
+        if not (items_recorded or d.get("general_notes") or d.get("arrangements_reviewed") or d.get("needs_discussed")
+                or d.get("customer_facts") or d.get("questions")):
+            miss.append("at least one item in What they have and need (or general appointment notes)")
         if d.get("next_action") == "Follow up on agreed date" and not d.get("next_on"):
             miss.append("the follow-up date")
     return miss
@@ -322,7 +338,7 @@ def save(db: Session, prog, w: Who, user_id: str, kind: str, target_id: str, bod
         db.commit()
         return {"saved": "draft", "record": to_dict(draft, db),
                 "results": ["Draft saved %s by %s. Nothing goes to the family from a draft." % (ct_label(draft.updated_at or datetime.utcnow()), me)]}
-    miss = missing_for_submit(kind, merged)
+    miss = missing_for_submit(kind, merged, _items_recorded(db, org, draft) if kind == "appointment_review" else False)
     if miss:
         audit(db, org, w, "interaction", draft.id, "draft_saved", "version", None, draft.version, lead_id=lead_id)
         db.commit()                                      # the draft is kept

@@ -54,6 +54,11 @@ def _e(at, kind: str, what: str, actor: str, record: Dict[str, Any], status: str
 def title(entity: str, action: str, field: Optional[str], new=None) -> str:
     """Plain words an advisor understands."""
     f = (field or "")
+    if entity == "quote":
+        from app.models.bookit_models import ASSESS_PRODUCT_LABELS as _L
+        item = _L.get(f, f or "Item")
+        return {"created": "%s quote recorded", "revised": "%s quote revised (earlier price kept)",
+                "corrected": "%s draft quote corrected"}.get(action, "%s quote updated") % item
     if action == "do_not_contact":
         return "Do Not Contact applied"
     if action == "wrong_number":
