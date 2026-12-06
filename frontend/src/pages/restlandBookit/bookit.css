@@ -336,3 +336,40 @@
 /* Reschedule / Cancel right on each appointment (owner, Nov 27) */
 .bk-appt-btns { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .bk-btn.warn { color: #a3242f; border-color: #e7b9be; }
+
+/* ── appointment worklist quick actions (owner-approved mockup, Dec 6) ── */
+.bk-qtable th.qa { text-transform: uppercase; letter-spacing: .06em; font-size: 12px; border-left: 1px solid var(--line2); }
+.bk-qtable td.qa { border-left: 1px solid var(--line); }
+.bk-qabar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+@media (min-width: 1280px) { .bk-qabar { flex-wrap: nowrap; } .bk-qtable td.time { white-space: nowrap; } }
+.bk .bk-btn.bk-qa { min-height: 36px; padding: 6px 10px; font-size: 13.5px; border-radius: 8px; gap: 5px; }
+.bk .bk-btn.bk-qa.sale { background: var(--forest); border-color: var(--forest); color: #fff; }
+.bk .bk-btn.bk-qa.sale:hover { background: #183a2c; }
+.bk .bk-btn.bk-qa.six { border-color: var(--forest); color: var(--forest); background: #fff; }
+.bk .bk-btn.bk-qa.more { background: #F3F5F1; }
+.bk .bk-btn.bk-qa em { font-style: normal; font-weight: 700; background: var(--emerald-s); color: var(--forest); border-radius: 6px; padding: 0 6px; margin-left: 2px; }
+.bk .bk-btn.bk-qa.sale em { background: rgba(255,255,255,.18); color: #fff; }
+.bk-famlink { background: none; border: 0; padding: 0; text-align: left; color: var(--forest); display: flex; flex-direction: column; }
+.bk-famlink b { text-decoration: underline; text-underline-offset: 3px; }
+.bk-famlink span { color: var(--ink2); font-size: 12.5px; display: inline-flex; align-items: center; gap: 2px; }
+.bk-famlink span svg { width: 12px; height: 12px; }
+.bk-err { color: var(--err); }
+.bk-ctx { margin: 0 0 10px; padding: 8px 10px; background: var(--emerald-s); border-radius: 8px; font-size: 14px; }
+.bk-danger { border-color: #E8C9C6; }
+.bk-menu { position: fixed; z-index: 1000; background: #fff; border: 1px solid #DCE5DB; border-radius: 12px; box-shadow: 0 12px 32px rgba(25,52,43,.16);
+  padding: 6px; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #19342B; }
+.bk-menu button { display: flex; gap: 12px; align-items: flex-start; width: 100%; min-height: 40px; padding: 9px 12px; border: 0; background: none;
+  border-radius: 8px; text-align: left; color: inherit; cursor: pointer; font: inherit; }
+.bk-menu button svg { width: 18px; height: 18px; flex: 0 0 18px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.bk-menu button:hover:not([disabled]), .bk-menu button:focus-visible { background: #E9F3E9; outline: none; }
+.bk-menu button:focus-visible { box-shadow: inset 0 0 0 2px #B17D25; }
+.bk-menu button[disabled] { color: #8A988F; cursor: not-allowed; }
+.bk-menu button small { display: block; font-size: 12px; color: #6B7D72; }
+.bk-menu button.danger { color: #9E3B36; }
+.bk-menu hr { border: 0; border-top: 1px solid #E5EBE4; margin: 4px 6px; }
+@media (max-width: 760px) {
+  .bk-qtable td.qa { border-left: 0; display: block; }
+  .bk-qtable td.qa::before { display: none; }
+  .bk-qabar { display: grid; grid-template-columns: 1fr 1fr; }
+  .bk .bk-btn.bk-qa { min-height: 44px; width: 100%; }
+}

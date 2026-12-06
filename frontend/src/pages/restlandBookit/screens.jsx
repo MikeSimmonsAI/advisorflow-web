@@ -1,6 +1,6 @@
 // Restland BookIT — screens. Data comes only from /restland-bookit/*, which is
 // already scoped on the server to what this login may see.
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../../api/client'
 import { useBk } from './BookitApp'
@@ -292,13 +292,136 @@ function apptFilters(me, st, set) {
 const apptMatch = st => a => (!st.kind || (a.visit || 'unknown') === st.kind) && (!st.who || a.assigned === st.who)
   && (!st.q || [a.family, a.phone, a.email].some(x => (x || '').toLowerCase().includes(st.q.toLowerCase())))
 
+// ── Appointment worklist quick actions (owner-approved mockup, Dec 6) ──────
+// Record sale, Six-Block (live saved progress) and Add need right on the row,
+// plus More. Every action opens on the same appointment and family by their
+// IDs (the server re-checks both) and comes back to the same place.
+let closeOtherMenu = null
+const startedAt = a => { const t = today(); const now = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit' })
+  return a.date < t || (a.date === t && String(a.time || '') <= now) }
+
+function moreItems(a, me) {
+  const live = isLive(a)
+  const done = a.outcome ? 'Already recorded as ' + a.outcome + '. Change it from Open appointment.' : ''
+  const notYet = !startedAt(a) ? "The visit hasn't happened yet." : ''
+  const inactive = !live ? "This appointment isn't booked any more." : ''
+  const ro = me.me.view_only ? "This login can't change records." : ''
+  const noFam = !a.lead_id ? "Not linked to a family record. Ask management to link it." : ''
+  return [
+    { k: 'view', l: 'Open appointment', i: 'open' },
+    { k: 'note', l: 'Add note', i: 'note', why: ro || noFam },
+    { k: 'followup', l: 'Schedule follow-up', i: 'calendar', why: ro || noFam },
+    { k: 'showed', l: 'Mark completed', i: 'check', why: ro || done || inactive || notYet },
+    { k: 'noshow', l: 'Mark no-show', i: 'ban', why: ro || done || inactive || notYet },
+    { k: 'move', l: 'Reschedule', i: 'repeat', why: ro || inactive },
+    { k: 'cancel', l: 'Cancel appointment', i: 'trash', why: ro || inactive, danger: true },
+  ]
+}
+
+function MoreMenu({ a, onPick }) {
+  const { me } = useBk()
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState(null)
+  const btn = useRef(null)
+  const menu = useRef(null)
+  const items = moreItems(a, me)
+  const close = (focus = true) => { setOpen(false); if (focus && btn.current) btn.current.focus() }
+  const show = () => {
+    if (closeOtherMenu) closeOtherMenu(false)
+    const r = btn.current.getBoundingClientRect()
+    const w = 280, top = r.bottom + 6
+    const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))
+    setPos({ top, left, w })
+    setOpen(true)
+    closeOtherMenu = close
+  }
+  // place it from its real size: below the button, or above when there's no
+  // room below, always inside the window
+  useLayoutEffect(() => {
+    if (!open || !menu.current || !btn.current) return
+    const r = btn.current.getBoundingClientRect(), h = menu.current.offsetHeight, H = window.innerHeight
+    let top = r.bottom + 6
+    if (top + h > H - 8) top = r.top - 6 - h >= 8 ? r.top - 6 - h : Math.max(8, H - 8 - h)
+    if (top !== pos.top) setPos(p => ({ ...p, top, maxH: H - 16 }))
+  }, [open, pos])                                               // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!open) return undefined
+    const first = menu.current && menu.current.querySelector('button:not([disabled])')
+    if (first) first.focus()
+    const down = e => { if (menu.current && !menu.current.contains(e.target) && !btn.current.contains(e.target)) close(false) }
+    const away = () => close(false)
+    document.addEventListener('mousedown', down)
+    window.addEventListener('resize', away)
+    window.addEventListener('scroll', away, true)
+    return () => { document.removeEventListener('mousedown', down); window.removeEventListener('resize', away); window.removeEventListener('scroll', away, true)
+      if (closeOtherMenu === close) closeOtherMenu = null }
+  }, [open])                                                  // eslint-disable-line react-hooks/exhaustive-deps
+  const key = e => {
+    const all = [...menu.current.querySelectorAll('button:not([disabled])')]
+    const at = all.indexOf(document.activeElement)
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); all[(at + 1) % all.length]?.focus() }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); all[(at - 1 + all.length) % all.length]?.focus() }
+    else if (e.key === 'Home') { e.preventDefault(); all[0]?.focus() }
+    else if (e.key === 'End') { e.preventDefault(); all[all.length - 1]?.focus() }
+    else if (e.key === 'Tab') close(false)
+  }
+  return <>
+    <button ref={btn} className="bk-btn bk-qa more" aria-haspopup="menu" aria-expanded={open} aria-label={'More actions for ' + a.family}
+      onClick={() => (open ? close() : show())}><Icon name="more" />More<Icon name="down" /></button>
+    {open && pos && createPortal(
+      <div ref={menu} className="bk-menu" role="menu" aria-label={'Actions for ' + a.family} style={{ top: pos.top, left: pos.left, width: pos.w, maxHeight: pos.maxH, overflowY: 'auto' }} onKeyDown={key}>
+        {items.map(it => <React.Fragment key={it.k}>{it.danger && <hr />}
+          <button role="menuitem" className={it.danger ? 'danger' : ''} disabled={!!it.why} title={it.why || ''}
+            onClick={() => { setOpen(false); onPick(it.k, btn.current) }}><Icon name={it.i} /><span>{it.l}{it.why && <small>{it.why}</small>}</span></button>
+        </React.Fragment>)}
+      </div>, document.body)}
+  </>
+}
+
+export function QuickTable({ rows, onAct, onFamily, showWho }) {
+  const { me } = useBk()
+  const ids = rows.map(a => a.id).join(',')
+  const [ind] = useData(ids ? R + '/appointments/quick?ids=' + encodeURIComponent(ids) : null, [ids])   // one call per page
+  const ro = me.me.view_only
+  return (
+    <div className="bk-scroll bk-qwrap"><table className="bk-compact bk-qtable"><thead><tr><th>Date · time (CT)</th><th>Family</th><th>Visit type</th>
+      {showWho && <th>Advisor</th>}<th>Status</th><th className="qa">Quick actions</th></tr></thead>
+      <tbody>{rows.map(a => {
+        const x = ind?.[a.id]
+        const noFam = !a.lead_id
+        const why = noFam ? 'Not linked to a family record. Ask management to link it.' : ro ? "This login can't change records." : ''
+        const e6 = x?.evo6
+        return <tr key={a.id}>
+          <td className="time" data-l="When (CT)">{fmtDate(a.date, { weekday: 'short', month: 'short', day: 'numeric' })} · {fmtTime(a.time)}</td>
+          <td data-l="Family">{noFam ? <><b>{a.family}</b><div className="sub bk-err">No family record linked</div></>
+            : <button className="bk-famlink" onClick={e => onFamily(a.lead_id, e.currentTarget)}><b>{a.family}</b><span>Open family <Icon name="chev" /></span></button>}</td>
+          <td data-l="Visit"><VisitTag v={a.visit} /></td>{showWho && <td data-l="Advisor">{a.assigned || '—'}</td>}
+          <td data-l="Status"><Pill>{a.outcome || a.status}</Pill></td>
+          <td className="act qa" data-l="Quick actions"><span className="bk-qabar">
+            <button className="bk-btn bk-qa sale" disabled={!!why} title={why} onClick={e => onAct(a, 'sale', e.currentTarget)}
+              aria-label={'Record sale for ' + a.family}><Icon name="tag" />Record sale{x?.sales ? <em>{x.sales}</em> : null}</button>
+            <button className="bk-btn bk-qa six" disabled={!!why && !e6} title={why} onClick={e => onAct(a, 'evo6', e.currentTarget)}
+              aria-label={'Six-Block for ' + a.family + ', ' + (e6 ? e6.collected : 0) + ' of 6 saved'}><Icon name="layers" />Six-Block<em>{x ? (e6 ? e6.collected : 0) : '…'}/6</em></button>
+            <button className="bk-btn bk-qa" disabled={!!why} title={why} onClick={e => onAct(a, 'need', e.currentTarget)}
+              aria-label={'Add need for ' + a.family}><Icon name="addcircle" />Add need</button>
+            <MoreMenu a={a} onPick={(k, el) => onAct(a, k, el)} />
+          </span></td></tr>
+      })}</tbody></table></div>
+  )
+}
+
 export function Appointments() {
   const { me } = useBk()
   const [w] = useData(R + '/work')
   const [st, set] = useStored('bk_appts_v2', { view: 'all', status: '', kind: '', who: '', q: '', page: 0, from: '', to: '' })
   const [panel, setPanel] = useState(() => openParam())
   const [panelMode, setPanelMode] = useState(null)
+  const [family, setFamily] = useState(null)
   const [booking, setBooking] = useState(false)
+  const back = useRef(null)
+  const returnFocus = () => { const el = back.current; back.current = null; if (el && document.contains(el)) setTimeout(() => el.focus(), 0) }
+  const act = (a, mode, el) => { back.current = el; setPanelMode(mode === 'view' ? null : mode); setPanel(a.id) }
   const bar = <Toolbar><div className="bk-seg">{APPT_VIEWS.map(([k, l]) => <button key={k} className={st.view === k ? 'on' : ''} onClick={() => set({ view: k, page: 0 })}>{l}</button>)}</div>
     {!me.me.view_only && <button className="bk-btn pri" onClick={() => setBooking(true)}>+ Book appointment</button>}</Toolbar>
   if (!w) return <>{bar}<div className="bk-card"><Skeleton rows={8} /></div></>
@@ -317,6 +440,7 @@ export function Appointments() {
     .sort((x, y) => (['past', 'needs', 'all'].includes(st.view) ? -1 : 1) * (x.date + x.time).localeCompare(y.date + y.time))
   const pages = Math.max(1, Math.ceil(rows.length / APPT_PAGE))
   const page = Math.min(st.page, pages - 1)
+  const shown = rows.slice(page * APPT_PAGE, page * APPT_PAGE + APPT_PAGE)
   return (
     <div>
       {bar}
@@ -328,9 +452,10 @@ export function Appointments() {
       </div>
       <section className="bk-card"><h2>Appointment worklist<small>{num(rows.length)} appointment{rows.length === 1 ? '' : 's'} · Central time</small></h2>
         {rows.length === 0 ? <p className="bk-line muted">No appointments match these filters.</p>
-          : <ApptTable rows={rows.slice(page * APPT_PAGE, page * APPT_PAGE + APPT_PAGE)} showWho={me.me.manager} onOpen={(id, mode) => { setPanelMode(mode || null); setPanel(id) }} />}
+          : <QuickTable rows={shown} showWho={me.me.manager} onAct={act} onFamily={(id, el) => { back.current = el; setFamily(id) }} />}
         <Pager page={page} size={APPT_PAGE} total={rows.length} set={n => set({ page: n })} /></section>
-      {panel && <AppointmentPanel id={panel} startMode={panelMode} onClose={() => { setPanel(null); setPanelMode(null) }} />}
+      {panel && <AppointmentPanel id={panel} startMode={panelMode} onClose={() => { setPanel(null); setPanelMode(null); returnFocus() }} />}
+      {family && <FamilyPanel id={family} onClose={() => { setFamily(null); returnFocus() }} />}
       {booking && <NewAppointment onClose={() => setBooking(false)} />}
     </div>
   )
@@ -384,12 +509,20 @@ export const Schedule = Calendar
 export function AppointmentPanel({ id, onClose, startClose, startMode }) {
   const { say, refresh, me } = useBk()
   const [d, , setD] = useData(R + '/appointments/' + encodeURIComponent(id), [id])
-  const [mode, setMode] = useState(startClose ? 'close' : (startMode || 'view'))
+  const outcomeStart = { showed: 'Showed', noshow: 'No-Show' }[startMode]
+  const [mode, setMode] = useState(startClose ? 'close' : (outcomeStart ? 'view' : (startMode || 'view')))
+  const dirty = useRef(false)
+  const setDirty = v => { dirty.current = v }
+  const tryClose = () => { if (dirty.current && !window.confirm('You have unsaved changes. Close anyway?')) return; onClose() }
   if (!d) return <Panel title="Appointment" onClose={onClose}><Skeleton rows={6} /></Panel>
   const a = d.appointment || {}
   const reload = () => api.get(R + '/appointments/' + encodeURIComponent(id)).then(setD).catch(() => {})
+  const toView = () => { setDirty(false); setMode('view') }
+  const saved = () => { setDirty(false); reload(); refresh() }
+  const ctx = <p className="bk-ctx"><b>{a.family}</b> · {fmtDate(a.date)} · {fmtTime(a.time)} CT · {(VISIT[a.visit] || VISIT.unknown)[0]}{d.assigned ? ' · ' + d.assigned : ''}</p>
+  const noFam = !d.lead_id && <div className="bk-note">This appointment isn't linked to a family record, so nothing can be saved to a family from here. Ask management to link it.</div>
   return (
-    <Panel title={a.family || 'Appointment'} sub={`${fmtDate(a.date)} · ${fmtTime(a.time)} CT · ${(VISIT[a.visit] || VISIT.unknown)[0]}`} onClose={onClose}
+    <Panel title={a.family || 'Appointment'} sub={`${fmtDate(a.date)} · ${fmtTime(a.time)} CT · ${(VISIT[a.visit] || VISIT.unknown)[0]}`} onClose={tryClose}
       foot={mode === 'view' && (me.me.view_only ? (/^(Booked|Confirmed)/.test(a.status || '') && !a.outcome && me.me.supervisor
         ? <button className="bk-btn pri" onClick={() => setMode('handoff')}>Hand off</button> : null) : <>
         {me.me.manager && <>
@@ -405,8 +538,17 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
       {mode === 'handoff' && <Handoff id={id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'move' && <MoveAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'cancel' && <CancelAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
+      {mode === 'need' && <>{ctx}{noFam || <NeedsAssessment apptId={id} locked={false} />}
+        <div className="bk-actions"><button className="bk-btn" onClick={toView}>Back to the appointment</button></div></>}
+      {mode === 'evo6' && <>{ctx}{noFam || <SixBlockHere d={d} id={id} onBack={() => { saved(); setMode('view') }} />}</>}
+      {mode === 'note' && <>{ctx}{noFam || <NoteForm d={d} id={id} setDirty={setDirty} onDone={() => { saved(); onClose() }} onCancel={toView} />}</>}
+      {mode === 'followup' && <>{ctx}{noFam || <FollowUpForm d={d} id={id} setDirty={setDirty} onDone={() => { saved(); onClose() }} onCancel={toView} />}</>}
       {mode === 'close' && <CloseTicket d={d} onDone={() => { reload(); refresh(); setMode('view') }} onSale={() => setMode('sale')} />}
-      {mode === 'sale' && <SaleEditor appointmentId={id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
+      {mode === 'sale' && <>{ctx}{noFam || <>
+        {d.sales?.length > 0 && <div className="bk-card" style={{ marginBottom: 12 }}><h2>Already recorded for this visit<small>{d.sales.length}</small></h2>
+          {d.sales.map(x => <div key={x.id} className="bk-line flat"><span>{usd(x.net_cents)} · {label(x.status)}{x.contract_ref ? ' · #' + x.contract_ref : ''}{x.sale_date ? ' · ' + fmtDate(x.sale_date) : ''}</span></div>)}
+          <p className="faint">Add another only if it's a separate contract.</p></div>}
+        <SaleEditor appointmentId={id} leadId={d.lead_id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} /></>}</>}
       {mode === 'view' && <>
         <div className="bk-card" style={{ marginBottom: 12 }}>
           <dl className="bk-kv">
@@ -422,7 +564,9 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
             {d.sales?.length > 0 && <><dt>Sales</dt><dd>{d.sales.map(s => <div key={s.id}>{usd(s.net_cents)} · {label(s.status)}{s.contract_ref ? ' · ' + s.contract_ref : ''}</div>)}</dd></>}
           </dl>
         </div>
-        {!me.me.view_only && <UpdateBlock d={d} onSaved={reload} setMode={setMode} />}
+        {!me.me.view_only && <UpdateBlock d={d} onSaved={reload} setMode={setMode} startOutcome={outcomeStart} />}
+        {d.notes?.length > 0 && <div className="bk-card" style={{ marginBottom: 12 }}><h2>Notes<small>newest first</small></h2>
+          {d.notes.map(n => <div key={n.id} className="bk-line flat"><span>{n.body}</span><span className="faint">{fmtStamp(n.at)}</span></div>)}</div>}
         <div className="bk-card"><h2>Conversation<small>last {d.conversation.length}</small></h2>
           {d.conversation.length === 0 ? <Empty>No messages yet.</Empty> : d.conversation.slice(0, 20).map((m, i) => (
             <div key={i} className={'bk-msg ' + m.dir}>{m.body}<small>{m.channel} · {fmtStamp(m.at)}</small></div>))}
@@ -534,18 +678,29 @@ function MoveAppointment({ id, a, onDone, onCancel }) {
 }
 
 function CancelAppointment({ id, a, onDone, onCancel }) {
-  const { say } = useBk()
+  const { say, me } = useBk()
   const [notify, setNotify] = useState(true)
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const go = async () => {
+    if (!reason) { say('Pick the cancellation reason.', true); return }
     setBusy(true)
     const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(id) + '/cancel', { data: { notify } }), say)
+    if (r && r.ok) {
+      await send(() => api.post(R + '/appointments/' + encodeURIComponent(id) + '/ticket', { data: { cancel_reason: reason } }), say)
+      say('Cancelled.' + (notify ? ' The family gets the cancellation note.' : ''))
+      setBusy(false)
+      onDone()
+      return
+    }
     setBusy(false)
-    if (r && r.ok) { say('Cancelled.' + (notify ? ' The family gets the cancellation note.' : '')); onDone() }
   }
   return (
-    <div className="bk-card"><h2>Cancel this appointment?</h2>
-      <p>{a.family} · {fmtDate(a.date)} · {fmtTime(a.time)} CT</p>
+    <div className="bk-card bk-danger"><h2>Cancel this appointment?</h2>
+      <p><b>{a.family}</b> · {fmtDate(a.date)} · {fmtTime(a.time)} CT</p>
+      <div className="bk-field gold"><label>Cancellation reason</label><select value={reason} onChange={e => setReason(e.target.value)}><option value="" />
+        {(me.choices.cancel_reasons || []).map(x => <option key={x}>{x}</option>)}</select></div>
+      <p className="faint">The appointment is marked cancelled. The family and its history stay.</p>
       <label className="bk-line flat"><span><input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)} /> Let the family know (text/email)</span></label>
       <p className="faint">The family goes back to a person to find a new time.</p>
       <div className="bk-actions"><button className="bk-btn" onClick={onCancel}>Keep it</button>
@@ -556,17 +711,81 @@ function CancelAppointment({ id, a, onDone, onCancel }) {
 
 
 
+// Six-Block from the worklist: the network for THIS visit, or one button to
+// start it (the server returns the same one if it already exists).
+function SixBlockHere({ d, id, onBack }) {
+  const { me, say } = useBk()
+  const [key] = useState(newKey)
+  const [batch, setBatch] = useState(d.evo6?.batch_id || null)
+  const [busy, setBusy] = useState(false)
+  if (batch) return <NetworkView id={batch} onBack={onBack} />
+  const start = async () => {
+    setBusy(true)
+    const r = await send(() => api.post(R + '/networks', { data: { idempotency_key: key, kind: 'evo6', origin_lead_id: d.lead_id, source_appointment_id: id } }), say)
+    setBusy(false)
+    if (r) setBatch(r.id)
+  }
+  return (<div className="bk-card"><h2>Six-Block<small>0/6 saved</small></h2>
+    <p>No Six-Block has been started for this visit yet.</p>
+    <p className="faint">Starting one adds the family's names here. Nobody is contacted because of it.</p>
+    <div className="bk-actions"><button className="bk-btn" onClick={onBack}>Back</button>
+      {!me.me.view_only && <button className="bk-btn pri" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Start Six-Block'}</button>}</div></div>)
+}
+
+function NoteForm({ d, id, setDirty, onDone, onCancel }) {
+  const { say } = useBk()
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    if (busy) return
+    setBusy(true)
+    const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(id) + '/note', { data: { note: text } }), say, 'Note saved.')
+    setBusy(false)
+    if (r && r.ok) onDone()
+  }
+  return (<div className="bk-card"><h2>Add note</h2>
+    <div className="bk-field gold"><label>Note</label><textarea value={text} autoFocus onChange={e => { setText(e.target.value); setDirty(!!e.target.value) }} /></div>
+    <p className="faint">Saved on the family with your name and the time. Only people at Restland see it.</p>
+    <div className="bk-actions"><button className="bk-btn" onClick={onCancel}>Back</button>
+      <button className="bk-btn pri" disabled={busy || text.trim().length < 2} onClick={save}>{busy ? 'Saving…' : 'Save note'}</button></div>
+    {d.notes?.length > 0 && <div className="faint" style={{ marginTop: 10 }}>{d.notes.slice(0, 5).map(n => <div key={n.id}>{fmtStamp(n.at)} · {n.body}</div>)}</div>}</div>)
+}
+
+function FollowUpForm({ d, id, setDirty, onDone, onCancel }) {
+  const { say } = useBk()
+  const [on, setOn] = useState('')
+  const [action, setAction] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    if (busy) return
+    if (!on) { say('Pick the follow-up date.', true); return }
+    setBusy(true)
+    const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(id) + '/follow-up', { data: { on, action } }), say)
+    setBusy(false)
+    if (r && r.ok) { say('Follow-up scheduled for ' + fmtDate(on) + (r.assigned ? ' · ' + r.assigned : '') + '.'); onDone() }
+  }
+  return (<div className="bk-card"><h2>Schedule follow-up</h2>
+    <div className="bk-grid g2">
+      <div className="bk-field gold"><label>Follow up on</label><input type="date" min={today()} value={on} onChange={e => { setOn(e.target.value); setDirty(true) }} /></div>
+      <div className="bk-field gold"><label>What it's for</label><input value={action} onChange={e => { setAction(e.target.value); setDirty(true) }} placeholder="e.g. Bring memorial options" /></div></div>
+    <p className="faint">It goes on the follow-up list for {d.assigned || "the family's advisor"} on that date. It doesn't message the family.</p>
+    <div className="bk-actions"><button className="bk-btn" onClick={onCancel}>Back</button>
+      <button className="bk-btn pri" disabled={busy || !on || action.trim().length < 3} onClick={save}>{busy ? 'Saving…' : 'Schedule follow-up'}</button></div></div>)
+}
+
 // "Your update" (Dec 5 directive s2): the fields follow the outcome.
 // Showed -> needs assessment, Six Block, sale, next steps. No-Show -> reason,
 // contact attempt, next follow-up. Rescheduled / Cancelled -> reason and the
 // real move or cancel on the calendar. Sheet columns (Outcome, Sold?, What was
 // sold, link, notes) still go to the sheet the same way as before.
-function UpdateBlock({ d, onSaved, setMode }) {
+function UpdateBlock({ d, onSaved, setMode, startOutcome }) {
   const { say, refresh, me, go } = useBk()
   const a = d.appointment || {}
   const dis = d.disposition || {}
+  const box = useRef(null)
+  useEffect(() => { if (startOutcome && box.current) box.current.scrollIntoView({ block: 'start' }) }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const [v, setV] = useState(() => ({
-    outcome: a.outcome || dis.outcome || '', sold: a.sold || '', sold_what: a.sold_what || '', link: a.link || '', notes: a.notes || '',
+    outcome: a.outcome || dis.outcome || startOutcome || '', sold: a.sold || '', sold_what: a.sold_what || '', link: a.link || '', notes: a.notes || '',
     noshow_reason: dis.noshow_reason || '', contact_attempt: dis.contact_attempt || '', follow_up_on: dis.follow_up_on || '',
     cancel_reason: dis.cancel_reason || '', further_follow_up: dis.further_follow_up ?? null, change_reason: dis.change_reason || '',
     next_action: dis.next_action || '', evo6_status: dis.evo6_status || '', evo6_reason: dis.evo6_reason || '' }))
@@ -597,8 +816,9 @@ function UpdateBlock({ d, onSaved, setMode }) {
   const sec = (title, children, open = true) => <details className="bk-card" open={open} style={{ padding: 10, marginBottom: 8 }}><summary style={{ cursor: 'pointer', fontWeight: 600 }}>{title}</summary><div style={{ marginTop: 8 }}>{children}</div></details>
   const e6 = d.evo6 || {}
   return (
-    <div className="bk-card" style={{ marginBottom: 12 }}>
+    <div className="bk-card" style={{ marginBottom: 12 }} ref={box}>
       <h2>Your update</h2>
+      {startOutcome && !a.outcome && <p className="bk-note">Recording <b>{startOutcome === 'Showed' ? 'completed (Showed)' : 'no-show'}</b> for this visit. Fill in what's asked below, then Save. Nothing changes until you save.</p>}
       <div className="bk-field gold"><label>Outcome</label>{sel('outcome', me.choices.outcomes)}</div>
 
       {o === 'Showed' && <>
