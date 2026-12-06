@@ -77,7 +77,7 @@ export function fmtStamp(s) {
 }
 
 // Names the owner chose (Nov 26): the two family networks.
-const NAMES = { evo6_block: 'File Review 6 Block', add_lead: 'At-Need 6 Block', evo6: 'File Review 6 Block', evo6_blocks: 'File Review 6 Blocks' }
+const NAMES = { evo6_block: 'Family Circle', add_lead: 'Aftercare Circle', evo6: 'Family Circle', evo6_blocks: 'Family Circles' }
 export const label = s => NAMES[s] || (s || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
 export function Kpi({ l, v, s, icon, onClick, tone }) {
@@ -137,7 +137,7 @@ export function Spark({ values }) {
   return <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true"><path d={d} fill="none" stroke="#23885E" strokeWidth="1.6" /></svg>
 }
 
-/** The File Review 6 Block radial network: the family in the middle, each contact
+/** The Family Circle radial network: the family in the middle, each contact
  *  around it, colored AND labeled by state (never color alone). */
 export function Network({ batch, onPick, onAdd }) {
   const contacts = batch.contacts || []

@@ -111,7 +111,7 @@ def setup_email(first: str, url: str, base_url: str) -> str:
     signin = base_url.rstrip("/") + "/restland"
     return ("<p>Hi %s,</p>"
             "<p>Your Restland BookIT login is ready. BookIT is where you'll see your appointments, "
-            "follow-ups and File Review 6 Block, all in one place.</p>"
+            "follow-ups and Family Circle, all in one place.</p>"
             "<p><b>1.</b> <a href=\"%s\">Set your password</a> - this link works once and expires in 3 days.<br>"
             "<b>2.</b> Sign in at <a href=\"%s\">%s</a> with this email address and your new password.<br>"
             "<b>3.</b> Choose <b>Open BookIT</b> to go to My Day.</p>"

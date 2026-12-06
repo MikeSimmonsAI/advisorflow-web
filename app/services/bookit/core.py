@@ -221,13 +221,45 @@ def team_names(db: Session, org: str, active_only: bool = False):
 # ── audit ───────────────────────────────────────────────────────────────────
 
 def audit(db: Session, org: str, w: Optional[Who], entity: str, entity_id: str, action: str,
-          field: Optional[str] = None, old=None, new=None, reason: Optional[str] = None) -> None:
+          field: Optional[str] = None, old=None, new=None, reason: Optional[str] = None, *,
+          lead_id: Optional[str] = None, source: Optional[str] = None, outcome: str = "succeeded",
+          actor: Optional[str] = None) -> None:
+    """The one BookIT audit trail. Time is always the server's (UTC). `actor`
+    names a system process when there is no person (e.g. "Follow-up sweep")."""
     from app.models.bookit_models import BookitAudit
+    src = source or ("automation" if w is None else ("manager" if w.manager else "advisor"))
     db.add(BookitAudit(organization_id=org, entity=entity, entity_id=entity_id, action=action, field=field,
                        old_value=None if old is None else str(old)[:2000],
                        new_value=None if new is None else str(new)[:2000], reason=(reason or None),
-                       user_id=w.user_id if w else None, user_name=(w.name or w.user_name) if w else "system",
-                       at=datetime.utcnow()))
+                       user_id=w.user_id if w else None,
+                       user_name=(w.name or w.user_name) if w else (actor or "system"),
+                       at=datetime.utcnow(), lead_id=lead_id, source=src, outcome=outcome))
+
+
+CT_ZONE = "America/Chicago"
+
+
+def ct_label(dt: Optional[datetime], seconds: bool = False) -> str:
+    """'Dec 6, 2026 at 10:42 AM CST' from a UTC instant (naive = UTC).
+    CST or CDT follows the date - never a fixed -6."""
+    if dt is None:
+        return "time not recorded"
+    from datetime import timezone as _tz
+    from zoneinfo import ZoneInfo
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_tz.utc)
+    t = dt.astimezone(ZoneInfo(CT_ZONE))
+    return t.strftime("%b %-d, %Y at %-I:%M" + (":%S" if seconds else "") + " %p ") + t.tzname()
+
+
+def iso_utc(dt: Optional[datetime]) -> Optional[str]:
+    """One serialization for instants: ISO 8601 in UTC with Z."""
+    if dt is None:
+        return None
+    from datetime import timezone as _tz
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(_tz.utc).replace(tzinfo=None)
+    return dt.isoformat(timespec="seconds") + "Z"
 
 
 # ── notifications ───────────────────────────────────────────────────────────
@@ -272,11 +304,28 @@ def mark_read(db: Session, org: str, w: Who, ids) -> int:
     return n
 
 
-def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, value: str) -> None:
-    """Send a team field to the sheet + app through the board's road (one road)."""
-    from app.models.program_models import HandoffPendingEdit as E
+def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, value: str,
+               retry_safe: bool = False) -> bool:
+    """Send a team field to the sheet + app through the board's road (one road).
+    retry_safe (close-ticket saves): a repeat of the value already waiting or
+    stored adds nothing. Callers that update the stored row themselves first
+    (handoffs) leave it off so their edit still reaches the board."""
+    import json as _json
+    from app.models.program_models import HandoffPendingEdit as E, HandoffSheetRow as R
+    last = (db.query(E.value).filter(E.organization_id == org, E.row_id == row_id, E.tab == tab, E.key == key,
+                                     E.applied_at.is_(None)).order_by(E.created_at.desc()).first())
+    if last is not None:
+        have = last[0] or ""
+    elif not retry_safe:
+        have = None
+    else:
+        rec = db.query(R).filter(R.organization_id == org, R.row_id == row_id).first()
+        have = (_json.loads(rec.staff_json or "{}").get(key) or "") if rec is not None else None
+    if have is not None and str(have) == str(value or ""):
+        return False
     db.add(E(organization_id=org, row_id=row_id, tab=tab, key=key, value=value, by_user_id=w.user_id,
              by_name=w.name, created_at=datetime.utcnow()))
+    return True
 
 
 def kick(prog) -> None:

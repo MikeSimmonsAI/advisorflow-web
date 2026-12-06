@@ -24,10 +24,15 @@ def _full(**over):
 
 def test_every_product_and_status_is_a_choice():
     o = A.options()
-    assert [p["key"] for p in o["products"]] == ["vault", "memorial", "memorial_additions", "opening_closing",
-                                                 "paf", "travel"]
-    assert [s["label"] for s in o["statuses"]] == ["Already has", "Needed", "Partial", "Not applicable",
-                                                   "Declined", "Unknown"]
+    # Dec 6 case file: cemetery space, funeral, cremation and other added (optional)
+    assert [p["key"] for p in o["products"]] == ["space", "vault", "memorial", "memorial_additions", "opening_closing",
+                                                 "paf", "travel", "funeral", "cremation", "other"]
+    assert [p["key"] for p in o["products"] if not p["optional"]] == ["vault", "memorial", "memorial_additions",
+                                                                       "opening_closing", "paf", "travel"]
+    # confirmed on file, customer-reported, needed, unknown and needs verification are all different answers
+    assert [s["label"] for s in o["statuses"]] == ["Confirmed on file", "Customer says they have it", "Confirmed needed",
+                                                   "Partly covered", "Needs verification", "Unknown",
+                                                   "Not applicable", "Declined"]
 
 
 def test_assessment_draft_then_complete_makes_structured_record_and_opportunities_once(setter, sample_advisor):

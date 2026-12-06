@@ -7,6 +7,8 @@ sheet, the app and BookIT never disagree during the transition.
 """
 from __future__ import annotations
 
+import re
+
 import json
 from datetime import date, datetime
 from typing import Any, Dict, Optional
@@ -121,7 +123,16 @@ def paperwork_dict(p: Optional[BookitPaperwork]) -> Dict[str, Any]:
     return {"pta_status": p.pta_status, "pta_completed_on": p.pta_completed_on.isoformat() if p.pta_completed_on
             else None, "pta_advisor": p.pta_advisor, "pta_appointment_id": p.pta_appointment_id,
             "pta_document_ref": p.pta_document_ref, "pta_notes": p.pta_notes, "ppg_status": p.ppg_status,
-            "ppg_on": p.ppg_on.isoformat() if p.ppg_on else None}
+            "ppg_on": p.ppg_on.isoformat() if p.ppg_on else None,
+            "pta_scope": p.pta_scope, "pta_verified_by": p.pta_verified_by,
+            "pta_verified_on": p.pta_verified_on.isoformat() if p.pta_verified_on else None,
+            "pta_evidence": bool(p.pta_document_ref or p.pta_verified_by),
+            "ppg_channel": p.ppg_channel, "ppg_recipient": p.ppg_recipient, "ppg_by": p.ppg_by,
+            "mail_status": p.mail_status, "mail_address": p.mail_address, "mail_recipient": p.mail_recipient,
+            "mail_requested_at": p.mail_requested_at.isoformat() + "Z" if p.mail_requested_at else None,
+            "mail_requested_by": p.mail_requested_by,
+            "mail_done_at": p.mail_done_at.isoformat() + "Z" if p.mail_done_at else None,
+            "mail_done_by": p.mail_done_by, "mail_note": p.mail_note}
 
 
 def set_paperwork(db: Session, org: str, w: Who, lead_id: str, body: Dict[str, Any],
@@ -148,6 +159,68 @@ def set_paperwork(db: Session, org: str, w: Who, lead_id: str, body: Dict[str, A
             audit(db, org, w, "paperwork", lead_id, "update", "ppg_status", p.ppg_status, body["ppg_status"])
             p.ppg_on = date.today() if body["ppg_status"] != "not_provided" else None
         p.ppg_status = body["ppg_status"]
+    # Dec 6 case file: evidence and how the guide went out
+    for k, n in (("pta_scope", 200), ("ppg_recipient", 200)):
+        if k in body:
+            setattr(p, k, (body[k] or "").strip()[:n] or None)
+    if body.get("pta_verify"):
+        if not (p.pta_document_ref or body.get("pta_document_ref")):
+            raise BookitError("Add the document or where it's kept before marking it verified.")
+        audit(db, org, w, "paperwork", lead_id, "update", "pta_verified", p.pta_verified_by, w.name or w.user_name)
+        p.pta_verified_by, p.pta_verified_on = w.name or w.user_name, date.today()
+    if "ppg_channel" in body:
+        ch = body["ppg_channel"] or None
+        if ch not in (None, "requested", "in_person", "emailed"):
+            raise BookitError("Mailing is recorded through the mailing request, not here.")
+        audit(db, org, w, "paperwork", lead_id, "update", "ppg_channel", p.ppg_channel, ch)
+        p.ppg_channel, p.ppg_by = ch, w.name or w.user_name
+        if ch in ("in_person", "emailed"):
+            p.ppg_status, p.ppg_on = "provided", date.today()
+    p.updated_by = w.user_id
+    db.flush()
+    return paperwork_dict(p)
+
+
+MAIL_STATES = ("requested", "queued", "mailed", "blocked", "cancelled")
+
+
+def mail_request(db: Session, org: str, w: Who, lead_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """A planning guide to mail: requested -> queued -> mailed (only when a
+    person confirms it actually went), or blocked / cancelled. A second request
+    while one is open is refused unless it's an intentional resend."""
+    p = paperwork(db, org, lead_id)
+    action = body.get("action") or "request"
+    me = w.name or w.user_name
+    if action == "request":
+        if p.mail_status in ("requested", "queued") and not body.get("resend"):
+            raise BookitError("A mailing is already requested for this family.", 409)
+        addr = (body.get("address") or "").strip()
+        who = (body.get("recipient") or "").strip()
+        if len(addr) < 10 or not re.search(r"\d{5}", addr):
+            raise BookitError("Verify the full mailing address (street, city, state, ZIP) first.")
+        if not who:
+            raise BookitError("Who is it addressed to?")
+        audit(db, org, w, "paperwork", lead_id, "update", "mail_status", p.mail_status, "requested")
+        p.mail_status, p.mail_address, p.mail_recipient = "requested", addr[:300], who[:200]
+        p.mail_requested_at, p.mail_requested_by, p.mail_done_at, p.mail_done_by = datetime.utcnow(), me, None, None
+        p.mail_note = None
+        p.ppg_channel = "requested"
+    else:
+        if not w.manager:
+            raise BookitError("Management handles the mailing once it's requested.", 403)
+        to = {"queue": "queued", "mailed": "mailed", "block": "blocked", "cancel": "cancelled"}.get(action)
+        if to is None:
+            raise BookitError("Unknown mailing step.")
+        if p.mail_status not in ("requested", "queued", "blocked"):
+            raise BookitError("There's no open mailing for this family.")
+        if to in ("blocked", "cancelled") and not (body.get("note") or "").strip():
+            raise BookitError("Say why.")
+        audit(db, org, w, "paperwork", lead_id, "update", "mail_status", p.mail_status, to)
+        p.mail_status, p.mail_note = to, ((body.get("note") or "").strip()[:300] or p.mail_note)
+        if to == "mailed":
+            p.mail_done_at, p.mail_done_by = datetime.utcnow(), me
+            p.ppg_channel, p.ppg_status, p.ppg_on, p.ppg_by = "mailed", "provided", date.today(), me
+            p.ppg_recipient = p.mail_recipient
     p.updated_by = w.user_id
     db.flush()
     return paperwork_dict(p)
@@ -170,7 +243,7 @@ def disposition_dict(d: Optional[BookitDisposition]) -> Optional[Dict[str, Any]]
 def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Save the ticket as a draft, or close it (`close: true`). Closing an
     attended appointment requires the sales disposition, both paperwork
-    statuses, the File Review 6 Block status (with a reason when not complete) and a
+    statuses, the Family Circle status (with a reason when not complete) and a
     follow-up date when one is needed. It never marks paperwork done because
     the family showed, never invents referrals, and never counts a pending
     decision as a sale."""
@@ -178,6 +251,7 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
     b, owner = appointment(db, prog, w, appointment_id)
     d = (db.query(BookitDisposition).filter(BookitDisposition.organization_id == org,
                                             BookitDisposition.appointment_id == appointment_id).first())
+    before = disposition_dict(d) if d is not None else None
     if d is None:
         d = BookitDisposition(organization_id=org, appointment_id=appointment_id, lead_id=b.lead_id)
         db.add(d)
@@ -191,7 +265,7 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
         raise BookitError("Sales result isn't one of the choices.")
     ev = body.get("evo6_status", d.evo6_status)
     if ev and ev not in EVO6_COLLECTION:
-        raise BookitError("File Review 6 Block status isn't one of the choices.")
+        raise BookitError("Family Circle status isn't one of the choices.")
     for k in ("pta_status", "ppg_status"):
         v = body.get(k, getattr(d, k))
         if v and v not in (PTA_STATUSES if k == "pta_status" else PPG_STATUSES):
@@ -231,9 +305,9 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
             if not d.ppg_status:
                 missing.append("the Planning Guide status")
             if not d.evo6_status:
-                missing.append("the File Review 6 Block status")
+                missing.append("the Family Circle status")
             elif d.evo6_status != "complete" and not d.evo6_reason:
-                missing.append("why the File Review 6 Block isn't complete")
+                missing.append("why the Family Circle isn't complete")
             if d.sales_disposition in ("pending_decision", "follow_up_needed") and not d.follow_up_on:
                 missing.append("the follow-up date")
             if d.sales_disposition == "closed_sale" and not _has_closed_sale(db, org, appointment_id):
@@ -266,14 +340,24 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
     # Outcome / Sold? / notes -> the sheet and the app (one road)
     if closing or "outcome" in body:
         if d.outcome:
-            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "outcome", d.outcome)
+            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "outcome", d.outcome, retry_safe=True)
         if d.sales_disposition in ("closed_sale", "no_sale"):
             sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "sold",
-                       "Yes" if d.sales_disposition == "closed_sale" else "No")
+                       "Yes" if d.sales_disposition == "closed_sale" else "No", retry_safe=True)
         if closing and d.final_notes:
-            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "notes", d.final_notes[:2000])
+            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "notes", d.final_notes[:2000], retry_safe=True)
         kick(prog)
-    audit(db, org, w, "disposition", appointment_id, "close" if closing else "draft", "outcome", None, d.outcome)
+    # a retried save with nothing new records nothing new (Dec 6: partial-save recovery)
+    def _same(x, y):
+        drop = ("closed_at", "closed_by", "updated_at")
+        return x is not None and {k: v for k, v in x.items() if k not in drop} == {k: v for k, v in y.items() if k not in drop}
+    if closing and before and before.get("closed_at") and _same(before, disposition_dict(d)):
+        # the same close sent again (a retry after a timeout): keep the first close as it was
+        d.closed_at = datetime.fromisoformat(before["closed_at"].rstrip("Z"))
+        d.closed_by = before.get("closed_by")
+    if before is None or before != disposition_dict(d):
+        audit(db, org, w, "disposition", appointment_id, "close" if closing else "draft", "outcome",
+              (before or {}).get("outcome"), d.outcome, lead_id=b.lead_id)
     db.flush()
     nxt = []
     if d.pta_status == "completed" and d.evo6_status != "complete":
