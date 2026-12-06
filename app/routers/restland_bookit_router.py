@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from app.deps import get_db, require_tenant_user
 from app.models.models import User
 from app.routers.program_router import _program, _sees_program
-from app.services.bookit import alerts, assessment, availability, core, insights, network, quick, sales, workflow
+from app.services.bookit import (alerts, assessment, availability, core, insights, interactions, network, quick, sales,
+                                  workflow)
 from app.services.programs import restland_sheet as RS
 from app.services.programs import team_board as TB
 
@@ -147,6 +148,86 @@ def edit_appointment(row_id: str, body: Body, db: Session = Depends(get_db),
                      user: User = Depends(require_tenant_user)):
     prog, w = _ctx(db, user)
     return _run(db, TB.save, db, prog, _board_who(w), user.id, RS.APPOINTMENTS, row_id, body.data)
+
+
+@router.get("/follow-ups/cards")
+def follow_up_cards(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Queue details in one batch (Dec 6 case file)."""
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    return interactions.follow_up_cards(db, prog, w)
+
+
+@router.get("/interaction-options")
+def interaction_options(user: User = Depends(require_tenant_user)):
+    return interactions.options()
+
+
+@router.get("/interactions/official-pending")
+def interactions_official(response: Response, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    try:
+        return {"pending": interactions.official_pending(db, prog, w)}
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/interactions/{rec_id}/official-confirm")
+def interactions_official_confirm(rec_id: str, body: Optional[Body] = None, db: Session = Depends(get_db),
+                                  user: User = Depends(require_tenant_user)):
+    prog, w = _ctx(db, user)
+    d = (body.data or {}) if body else {}
+    try:
+        return interactions.official_confirm(db, prog, w, rec_id, d.get("version"), d.get("ref"))
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.get("/interactions/{kind}/{target_id}")
+def interaction_records(kind: str, target_id: str, response: Response, db: Session = Depends(get_db),
+                        user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    try:
+        return interactions.records(db, prog, w, kind, target_id)
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/interactions/{kind}/{target_id}")
+def interaction_save(kind: str, target_id: str, body: Body, db: Session = Depends(get_db),
+                     user: User = Depends(require_tenant_user)):
+    """Save draft, or Save update & submit to system (`submit: true`)."""
+    prog, w = _ctx(db, user)
+    try:
+        return interactions.save(db, prog, w, user.id, kind, target_id, body.data or {})
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/families/{lead_id}/mail")
+def family_mail(lead_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Planning guide mailing: request (advisor) / queue, mailed, block, cancel (management)."""
+    prog, w = _ctx(db, user)
+    try:
+        core.require_family(db, prog, w, lead_id)
+        out = workflow.mail_request(db, prog.organization_id, w, lead_id, body.data or {})
+        db.commit()
+        return out
+    except core.BookitError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+@router.post("/follow-ups/{row_id}/urgency")
+def follow_up_urgency(row_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Set or clear a follow-up's urgency (high / normal / low / not set). Audited."""
+    prog, w = _ctx(db, user)
+    try:
+        return interactions.set_urgency(db, prog, w, row_id, (body.data or {}).get("level"))
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
 
 
 @router.patch("/follow-ups/{row_id}")
@@ -310,6 +391,20 @@ def family(lead_id: str, response: Response, db: Session = Depends(get_db),
         "timeline": [{"at": n.created_at.isoformat() + "Z" if n.created_at else None, "body": n.body[:1000],
                       "by_person": bool(n.author_user_id)} for n in notes],
     }
+
+
+@router.get("/families/{lead_id}/activity")
+def family_activity(lead_id: str, response: Response, limit: int = 50, before: Optional[str] = None,
+                    db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """The family's activity, newest first, paginated (Dec 6 timestamps)."""
+    from app.services.bookit import activity
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    try:
+        core.require_family(db, prog, w, lead_id)
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return activity.family(db, prog, w, lead_id, limit=limit, before=before)
 
 
 @router.patch("/families/{lead_id}/paperwork")

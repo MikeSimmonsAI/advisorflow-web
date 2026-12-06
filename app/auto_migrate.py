@@ -1854,6 +1854,25 @@ COLUMNS_TO_ADD = [
     ("bookit_dispositions", "further_follow_up", "BOOLEAN"),
     ("bookit_dispositions", "change_reason", "VARCHAR"),
     ("bookit_dispositions", "next_action", "VARCHAR"),
+    # Dec 6 case file - paperwork evidence and mailing fulfillment
+    ("bookit_paperwork", "pta_scope", "VARCHAR"),
+    ("bookit_paperwork", "pta_verified_by", "VARCHAR"),
+    ("bookit_paperwork", "pta_verified_on", "DATE"),
+    ("bookit_paperwork", "ppg_channel", "VARCHAR"),
+    ("bookit_paperwork", "ppg_recipient", "VARCHAR"),
+    ("bookit_paperwork", "ppg_by", "VARCHAR"),
+    ("bookit_paperwork", "mail_status", "VARCHAR"),
+    ("bookit_paperwork", "mail_address", "VARCHAR"),
+    ("bookit_paperwork", "mail_recipient", "VARCHAR"),
+    ("bookit_paperwork", "mail_requested_at", "TIMESTAMP"),
+    ("bookit_paperwork", "mail_requested_by", "VARCHAR"),
+    ("bookit_paperwork", "mail_done_at", "TIMESTAMP"),
+    ("bookit_paperwork", "mail_done_by", "VARCHAR"),
+    ("bookit_paperwork", "mail_note", "VARCHAR"),
+    # Dec 6 timestamps revision - the shared BookIT audit trail
+    ("bookit_audit", "lead_id", "VARCHAR"),
+    ("bookit_audit", "source", "VARCHAR"),
+    ("bookit_audit", "outcome", "VARCHAR"),
 ]
 
 # New whole tables to create — uses CREATE TABLE IF NOT EXISTS so safe on every boot.
