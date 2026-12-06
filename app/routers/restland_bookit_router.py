@@ -1153,3 +1153,18 @@ def scorecards(response: Response, db: Session = Depends(get_db), user: User = D
     prog, w = _ctx(db, user)
     _mgr(w)
     return SC.build(db, prog, w)
+
+
+@router.get("/checkup")
+def checkup(response: Response, person: Optional[str] = None, db: Session = Depends(get_db),
+            user: User = Depends(require_tenant_user)):
+    """Were the no-shows real, and did we follow up? Advisors see their own;
+    supervisors and management see everyone (or one advisor with ?person=)."""
+    from app.services.bookit import checkup as CU
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    if not w.manager:
+        person = w.name
+    elif person and person not in core.team_names(db, prog.organization_id):
+        raise HTTPException(status_code=404, detail="Not found.")
+    return CU.build(db, prog, w, person=person)

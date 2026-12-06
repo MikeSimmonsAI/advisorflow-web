@@ -121,15 +121,19 @@ def test_update_fields_follow_the_outcome(setter, sample_advisor):
     with pytest.raises(core.BookitError):
         workflow.close_ticket(db, prog, ann, mine.id, {"outcome": "No-Show", "noshow_reason": "made up"})
     db.rollback()
-    r = workflow.close_ticket(db, prog, ann, mine.id, {"outcome": "No-Show", "noshow_reason": "Forgot"})
+    with pytest.raises(core.BookitError) as e:                 # owner, Dec 6: say what was tried
+        workflow.close_ticket(db, prog, ann, mine.id, {"outcome": "No-Show", "noshow_reason": "Forgot"})
+    assert "what you tried" in str(e.value)
+    db.rollback()
+    r = workflow.close_ticket(db, prog, ann, mine.id, {"outcome": "No-Show", "noshow_reason": "Forgot",
+                                                       "contact_attempt": "Called - voicemail"})
     db.commit()
     assert r["disposition"]["noshow_reason"] == "Forgot"
     with pytest.raises(core.BookitError) as e:
         workflow.close_ticket(db, prog, ann, mine.id, {"close": True, "final_notes": "x"})
-    assert "contact attempt" in str(e.value) and "next follow-up date" in str(e.value)
+    assert "next follow-up date" in str(e.value)
     db.rollback()
     done = workflow.close_ticket(db, prog, ann, mine.id, {"close": True, "final_notes": "Left a voicemail",
-                                                          "contact_attempt": "Called - voicemail",
                                                           "follow_up_on": "2026-12-08", "next_action": "Call Monday"})
     assert not done["disposition"]["is_draft"] and done["disposition"]["next_action"] == "Call Monday"
     with pytest.raises(core.BookitError) as e:
