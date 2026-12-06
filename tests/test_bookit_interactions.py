@@ -114,22 +114,21 @@ def test_rules_that_stop_or_route_a_message(setter, sample_advisor, monkeypatch)
                                                      "submit": True})
     db.query(BookitInteraction).filter_by(status="draft").delete()
     db.commit()
-    # wrong number needs the correction; closing needs a reason
-    with pytest.raises(BookitError):
-        I.save(db, prog, w, "u", "follow_up", rid, {"data": dict(FULL, contact_result="Wrong number"), "submit": True})
-    db.query(BookitInteraction).filter_by(status="draft").delete()
-    db.commit()
+    # closing needs a reason
     with pytest.raises(BookitError):
         I.save(db, prog, w, "u", "follow_up", rid, {"data": dict(FULL, next_action="Close task with reason"),
                                                      "submit": True})
     db.query(BookitInteraction).filter_by(status="draft").delete()
     db.commit()
-    # declining one item is not "no further contact"
+    # "No further contact": Do Not Contact applies immediately, before any further outreach
     r = I.save(db, prog, w, "u", "follow_up", rid, {"data": dict(FULL, decision="No further contact requested",
                                                                   next_action="Close task with reason",
                                                                   close_reason="Asked us not to contact her"),
                                                      "submit": True})
     assert r["record"]["system_state"] == "no_message" and not called
+    db.refresh(lead)
+    assert lead.status == "dnc" and db.query(ProgramConversation).get(conv.id).state == "stopped"
+    assert any("Do Not Contact applied" in x for x in r["results"])
     # not Ann's: refused for Bob
     with pytest.raises(BookitError) as e:
         I.save(db, prog, _who("Bob"), "u", "follow_up", rid, {"data": FULL})
@@ -187,3 +186,110 @@ def test_coverage_keeps_unknown_apart_from_needed():
     assert out["space"]["status"] == "already_has"
     with pytest.raises(BookitError):                                            # resolving needs a reason
         A._products({"opening_closing": {"open": False}}, {})
+
+
+
+def test_central_time_labels_follow_daylight_saving():
+    from app.services.bookit.core import ct_label, iso_utc
+    assert ct_label(datetime(2026, 3, 8, 7, 59)) == "Mar 8, 2026 at 1:59 AM CST"     # before the spring change
+    assert ct_label(datetime(2026, 3, 8, 8, 0)) == "Mar 8, 2026 at 3:00 AM CDT"      # 2 AM never happens
+    assert ct_label(datetime(2026, 11, 1, 6, 30)) == "Nov 1, 2026 at 1:30 AM CDT"    # the first 1:30
+    assert ct_label(datetime(2026, 11, 1, 7, 30)) == "Nov 1, 2026 at 1:30 AM CST"    # the second 1:30
+    assert ct_label(datetime(2026, 12, 6, 16, 42, 5), seconds=True) == "Dec 6, 2026 at 10:42:05 AM CST"
+    assert ct_label(None) == "time not recorded"
+    assert iso_utc(datetime(2026, 12, 6, 16, 42, 5)) == "2026-12-06T16:42:05Z"
+
+
+def test_audit_names_who_or_what_did_it(setter):
+    from app.models.bookit_models import BookitAudit
+    db, org = setter["db"], setter["org"]
+    core.audit(db, org.id, _who("Ann"), "sale", "s1", "create", lead_id="L1")
+    core.audit(db, org.id, _who("Kim", manager=True), "sale", "s1", "void")
+    core.audit(db, org.id, None, "interaction", "i1", "update", actor="Follow-up sweep", outcome="failed")
+    db.commit()
+    rows = {r.action: r for r in db.query(BookitAudit).filter_by(organization_id=org.id)}
+    assert (rows["create"].source, rows["create"].user_name, rows["create"].lead_id) == ("advisor", "Ann", "L1")
+    assert rows["void"].source == "manager"
+    assert (rows["update"].source, rows["update"].user_name, rows["update"].outcome) == ("automation", "Follow-up sweep", "failed")
+    assert all(r.at is not None and r.at <= datetime.utcnow() for r in rows.values())
+
+
+def test_retry_does_not_submit_twice_and_corrections_keep_the_original(setter, sample_advisor, monkeypatch):
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    _on(db, prog)
+    calls = []
+    from app.services.bookit import system_contact as SC
+    monkeypatch.setattr(SC, "hand_over", lambda *a, **k: calls.append(1) or None)
+    w = _who("Ann")
+    first = I.save(db, prog, w, "u", "follow_up", rid, {"data": FULL, "submit": True, "submit_key": "k-1",
+                                                        "occurred_at": "2026-12-06T09:05"})
+    again = I.save(db, prog, w, "u", "follow_up", rid, {"data": FULL, "submit": True, "submit_key": "k-1"})
+    assert again["already"] and again["record"]["id"] == first["record"]["id"] and len(calls) == 1
+    assert first["record"]["occurred_at"] == "2026-12-06T15:05:00Z"                       # 9:05 AM CST
+    assert first["record"]["submitted_at"] > first["record"]["occurred_at"]
+    # the official record is confirmed for THIS version only; a correction is pending on its own
+    mgr = _who(None, manager=True)
+    with pytest.raises(BookitError) as e:
+        I.official_confirm(db, prog, mgr, first["record"]["id"], version=99)
+    assert e.value.status == 409
+    ok = I.official_confirm(db, prog, mgr, first["record"]["id"], version=first["record"]["version"], ref="Entered #123")
+    assert ok["official_version"] == first["record"]["version"] and ok["official_ref"] == "Entered #123"
+    fix = I.save(db, prog, w, "u", "follow_up", rid, {"data": dict(FULL, what_said="Corrected: it was her son"),
+                                                      "supersedes_id": first["record"]["id"], "submit": True})
+    assert fix["record"]["supersedes_id"] == first["record"]["id"] and fix["record"]["official_state"] == "pending"
+    hist = I.records(db, prog, w, "follow_up", rid)["history"]
+    assert [h["id"] for h in hist] == [fix["record"]["id"], first["record"]["id"]]
+    assert hist[1]["data"]["what_said"] == FULL["what_said"] and hist[1]["official_state"] == "confirmed"
+    # the family timeline shows both, who did it, when, and the correction link
+    from app.services.bookit import activity
+    feed = activity.family(db, prog, mgr, lead.id)["items"]
+    reviews = [e for e in feed if e["record"].get("type") == "follow_up" and e["what"].startswith("Follow-up update")]
+    assert reviews[0]["what"].endswith("(correction)") and reviews[0]["record"]["corrects"] == first["record"]["id"]
+    assert all(e["at_label"].endswith(("CST", "CDT")) for e in reviews) and reviews[0]["actor"] == "Ann"
+    assert any("Conversation happened Dec 6, 2026 at 9:05 AM CST" in e["note"] for e in reviews)
+    assert feed == activity.family(db, prog, mgr, lead.id)["items"]                      # same order every time
+
+
+def test_wrong_number_needs_no_replacement_and_stops_texts_to_it(setter, sample_advisor, monkeypatch):
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    lead.phone = "+12145550123"
+    db.commit()
+    from app.services import compliance_service as C
+    marked = []
+    monkeypatch.setattr(C, "usable_us_phone", lambda p: True)
+    monkeypatch.setattr(C, "add_suppression_entry", lambda db_, org_, phone, reason, **k: marked.append((phone, reason)))
+    r = I.save(db, prog, _who("Ann"), "u", "follow_up", rid,
+               {"data": dict(FULL, contact_result="Wrong number", next_action="Verify customer information"), "submit": True})
+    assert r["record"]["status"] == "submitted" and marked and marked[0][0] == "+12145550123"
+    assert any("Number marked as wrong" in x for x in r["results"])
+
+
+def test_messaging_states_come_from_what_actually_happened(setter, sample_advisor, monkeypatch):
+    from app.models.program_models import ProgramConversationTurn as T
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    _on(db, prog)
+    from app.services.bookit import system_contact as SC
+    monkeypatch.setattr(SC, "hand_over", lambda *a, **k: None)
+    r = I.save(db, prog, _who("Ann"), "u", "follow_up", rid, {"data": FULL, "submit": True})
+    assert r["record"]["system_state"] == "submitted" and any("nothing has been sent yet" in x for x in r["results"])
+    db.add(T(conversation_id=conv.id, organization_id=org.id, lead_id=lead.id, role="ai", text="Hi", delivery="sent",
+             created_at=datetime.utcnow() + timedelta(seconds=2)))
+    db.commit()
+    h = I.records(db, prog, _who("Ann"), "follow_up", rid)["history"][0]
+    assert h["system_state"] == "sent" and "delivery to the phone/inbox not confirmed" in h["system_detail"]
+    h2 = I.records(db, prog, _who("Ann"), "follow_up", rid)["history"][0]
+    assert [e["state"] for e in h2["events"]] == ["submitted", "sent"]                      # recorded once
+
+
+def test_planning_guide_by_email_needs_an_address(setter, sample_advisor, monkeypatch):
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    _on(db, prog)
+    lead.email = None
+    db.commit()
+    from app.services.bookit import system_contact as SC
+    calls = []
+    monkeypatch.setattr(SC, "hand_over", lambda *a, **k: calls.append(a[3]) or None)
+    r = I.save(db, prog, _who("Ann"), "u", "follow_up", rid, {"data": dict(FULL, next_action="Queue planning guide/document delivery",
+                                                                           guide_method="email"), "submit": True})
+    assert r["record"]["system_state"] == "failed" and not calls
+    assert any("Messaging blocked: missing email address" in x for x in r["results"])

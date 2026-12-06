@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app.models.bookit_models import (CONTACT_RESULTS, FAMILY_DECISIONS, NEXT_ACTIONS, TOPICS, BookitInteraction)
-from app.services.bookit.core import MANAGEMENT, BookitError, Who, audit, notify
+from app.services.bookit.core import MANAGEMENT, BookitError, Who, audit, ct_label, iso_utc, notify
 
 CHANNELS = ("Text", "Email", "Phone call", "No preference")
 SYSTEM_LABELS = {"awaiting_details": "Awaiting advisor details", "needs_clarification": "Needs clarification",
@@ -44,6 +44,8 @@ FU_FIELDS = {
     "promised": (2000, "text"), "agreed_steps": (2000, "text"), "other": (2000, "text"),
     "internal_notes": (4000, "text"), "info_to_clarify": (1000, "text"), "more_info_needed": (0, "bool"),
     "clarification": (2000, "text"), "close_reason": (500, "text"), "contact_correction": (500, "text"),
+    "guide_method": (20, ("one", ("mail", "email", "in_person"))), "guide_recipient": (200, "text"),
+    "guide_address": (300, "text"), "guide_email": (200, "text"), "nfc_reason": (300, "text"),
 }
 REVIEW_FIELDS = {
     "attendees": (300, "text"), "about_person": (200, "text"), "topics": (0, ("many", TOPICS)),
@@ -106,12 +108,16 @@ def missing_for_submit(kind: str, d: Dict[str, Any]) -> List[str]:
             miss.append("the next action")
         if d.get("decision") == "Requested later contact" and not (d.get("agreed_on") or d.get("later_not_agreed")):
             miss.append("the agreed follow-up date (or mark it not agreed)")
-        if d.get("contact_result") == "Wrong number" and not d.get("contact_correction"):
-            miss.append("what's wrong with the number and the correct contact, if known")
+        # Wrong number: the number is marked unusable; a corrected number is optional.
         if d.get("next_action") == "Close task with reason" and not d.get("close_reason"):
             miss.append("why the task is closed")
         if d.get("next_action") == "Follow up on agreed date" and not d.get("agreed_on"):
             miss.append("the agreed follow-up date")
+        if d.get("next_action") == "Queue planning guide/document delivery":
+            if not d.get("guide_method"):
+                miss.append("how the planning guide should go (mail, email or in person)")
+            elif d["guide_method"] == "mail" and not (d.get("guide_recipient") and d.get("guide_address")):
+                miss.append("the recipient and the verified mailing address")
         if d.get("more_info_needed") and not d.get("clarification"):
             miss.append("what information is missing")
         others = [d.get(k) for k in ("contact_result", "decision", "next_action")]
@@ -131,21 +137,42 @@ def missing_for_submit(kind: str, d: Dict[str, Any]) -> List[str]:
 def to_dict(i: BookitInteraction, db: Optional[Session] = None) -> Dict[str, Any]:
     state = i.system_state
     detail = i.system_detail
-    if db is not None and i.kind == "follow_up" and i.status == "submitted" and state in ("submitted", "scheduled"):
-        state, detail = live_state(db, i) or (state, detail)
     return {"id": i.id, "kind": i.kind, "lead_id": i.lead_id, "appointment_id": i.appointment_id,
             "follow_up_id": i.follow_up_id, "advisor": i.advisor, "status": i.status, "version": i.version,
             "data": json.loads(i.data_json or "{}"), "supersedes_id": i.supersedes_id,
             "system_state": state, "system_label": SYSTEM_LABELS.get(state or "", "") if state else "",
             "system_detail": detail, "official_state": i.official_state,
             "official_label": OFFICIAL_LABELS.get(i.official_state, ""), "official_by": i.official_by,
-            "official_at": i.official_at.isoformat() + "Z" if i.official_at else None,
-            "created_by": i.created_by, "created_at": i.created_at.isoformat() + "Z" if i.created_at else None,
-            "updated_at": i.updated_at.isoformat() + "Z" if i.updated_at else None,
-            "submitted_at": i.submitted_at.isoformat() + "Z" if i.submitted_at else None}
+            "official_at": iso_utc(i.official_at),
+            "created_by": i.created_by, "created_at": iso_utc(i.created_at), "updated_at": iso_utc(i.updated_at),
+            "updated_by": i.updated_by, "submitted_at": iso_utc(i.submitted_at), "submitted_by": i.submitted_by,
+            "occurred_at": iso_utc(i.occurred_at), "events": json.loads(i.events_json or "[]"),
+            "official_pending_since": iso_utc(i.official_pending_since), "official_version": i.official_version,
+            "official_ref": i.official_ref}
 
 
-def live_state(db: Session, i: BookitInteraction) -> Optional[Tuple[str, str]]:
+def record_event(i: BookitInteraction, state: str, detail: str, at: Optional[datetime] = None) -> bool:
+    """Append a messaging state transition once (a repeated read changes nothing)."""
+    ev = json.loads(i.events_json or "[]")
+    if ev and ev[-1].get("state") == state and ev[-1].get("detail") == detail:
+        return False
+    ev.append({"state": state, "label": SYSTEM_LABELS.get(state, state), "detail": detail,
+               "at": iso_utc(at or datetime.utcnow())})
+    i.events_json = json.dumps(ev[-30:])
+    return True
+
+
+def refresh_state(db: Session, i: BookitInteraction) -> None:
+    """Move a submitted update to what actually happened (sent / blocked), recorded once."""
+    if i.kind != "follow_up" or i.status != "submitted" or i.system_state not in ("submitted", "scheduled"):
+        return
+    got = live_state(db, i)
+    if got and (got[0], got[1]) != (i.system_state, i.system_detail):
+        i.system_state, i.system_detail = got[0], got[1]
+        record_event(i, got[0], got[1], at=got[2] if len(got) > 2 else None)
+
+
+def live_state(db: Session, i: BookitInteraction):
     """Accepted is not sent: look at what the system actually did after the submit."""
     from app.models.program_models import ProgramConversation as C, ProgramConversationTurn as T
     if not i.follow_up_id or not i.submitted_at:
@@ -155,11 +182,11 @@ def live_state(db: Session, i: BookitInteraction) -> Optional[Tuple[str, str]]:
          .order_by(T.created_at.desc()).first())
     if t is not None:
         if t.delivery == "sent":
-            return "sent", "Sent %s" % _ct(t.created_at)
+            return "sent", "Sent %s (delivery to the phone/inbox not confirmed)" % ct_label(t.created_at), t.created_at
         if t.delivery in ("blocked", "dropped", "failed"):
-            return "failed", plain_block(t.reason)
+            return "failed", plain_block(t.reason), t.created_at
     if conv is not None and conv.next_followup_at and conv.next_followup_at > datetime.utcnow():
-        return "scheduled", "Planned for %s" % _ct(conv.next_followup_at)
+        return "scheduled", "Planned for %s" % ct_label(conv.next_followup_at), None
     return None
 
 
@@ -175,11 +202,6 @@ def plain_block(reason: Optional[str]) -> str:
     if "real times" in r or "needs-a-human" in r:
         return "The system couldn't write a message with real open times. Management will decide next steps."
     return "The system didn't send this. Management will review it."
-
-
-def _ct(dt: datetime) -> str:
-    from zoneinfo import ZoneInfo
-    return dt.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("America/Chicago")).strftime("%b %-d, %-I:%M %p CT")
 
 
 # ── targets ─────────────────────────────────────────────────────────────────
@@ -206,7 +228,10 @@ def records(db: Session, prog, w: Who, kind: str, target_id: str) -> Dict[str, A
                                            BookitInteraction.kind == kind)
     q = q.filter((BookitInteraction.appointment_id if kind == "appointment_review"
                   else BookitInteraction.follow_up_id) == target_id)
-    rows = q.order_by(BookitInteraction.created_at.desc()).all()
+    rows = q.order_by(BookitInteraction.created_at.desc(), BookitInteraction.id).all()
+    for r in rows:
+        refresh_state(db, r)
+    db.commit()
     me = w.name or w.user_name
     draft = next((r for r in rows if r.status == "draft" and r.created_by == me), None)
     return {"lead_id": lead_id, "owner": owner, "linked": bool(lead_id),
@@ -237,6 +262,13 @@ def save(db: Session, prog, w: Who, user_id: str, kind: str, target_id: str, bod
                           "Ask management to link it.", 409)
     org = prog.organization_id
     me = w.name or w.user_name
+    key = (body.get("submit_key") or "")[:80] or None
+    if body.get("submit") and key:
+        done = (db.query(BookitInteraction).filter(BookitInteraction.organization_id == org,
+                                                   BookitInteraction.submit_key == key,
+                                                   BookitInteraction.status == "submitted").first())
+        if done is not None:                             # a retry: same answer, nothing done twice
+            return {"saved": "submitted", "already": True, "record": to_dict(done), "results": results_for(done)}
     data = clean(kind, body.get("data") or {})
     if "assigned" in (body.get("data") or {}) and kind == "follow_up" and w.manager:
         data["assigned"] = str(body["data"]["assigned"] or "")[:120]
@@ -261,20 +293,74 @@ def save(db: Session, prog, w: Who, user_id: str, kind: str, target_id: str, bod
     old = json.loads(draft.data_json or "{}")
     merged = dict(old, **data)
     draft.data_json = json.dumps(merged)
+    draft.updated_by = me
+    if "occurred_at" in body:
+        draft.occurred_at = _occurred(body.get("occurred_at"))
     if not body.get("submit"):
+        audit(db, org, w, "interaction", draft.id, "draft_saved", "version", None, draft.version, lead_id=lead_id)
         db.commit()
-        return {"saved": "draft", "record": to_dict(draft, db)}
+        return {"saved": "draft", "record": to_dict(draft, db),
+                "results": ["Draft saved %s by %s. Nothing goes to the family from a draft." % (ct_label(draft.updated_at or datetime.utcnow()), me)]}
     miss = missing_for_submit(kind, merged)
     if miss:
+        audit(db, org, w, "interaction", draft.id, "draft_saved", "version", None, draft.version, lead_id=lead_id)
         db.commit()                                      # the draft is kept
         raise BookitError("Saved as a draft. To submit, add " + ", ".join(miss) + ".", 422)
-    draft.status, draft.submitted_at = "submitted", datetime.utcnow()
-    draft.official_state = "pending"
+    now = datetime.utcnow()
+    draft.status, draft.submitted_at, draft.submitted_by, draft.submit_key = "submitted", now, me, key
+    draft.official_state, draft.official_pending_since = "pending", now
+    if draft.supersedes_id:
+        audit(db, org, w, "interaction", draft.supersedes_id, "corrected", "corrected_by", None, draft.id, lead_id=lead_id)
+    db.flush()
     result = (_submit_follow_up(db, prog, w, user_id, draft, merged, target) if kind == "follow_up"
               else _submit_review(db, prog, w, draft, merged))
-    audit(db, org, w, "interaction", draft.id, "submit", "system_state", None, draft.system_state)
+    record_event(draft, draft.system_state or "no_message", draft.system_detail or "", at=now)
+    audit(db, org, w, "interaction", draft.id, "submitted", "system_state", None, draft.system_state, lead_id=lead_id,
+          outcome="blocked" if draft.system_state == "failed" else "succeeded")
     db.commit()
-    return {"saved": "submitted", "record": to_dict(draft, db), **result}
+    return {"saved": "submitted", "record": to_dict(draft, db), "results": results_for(draft, result), **result}
+
+
+def _occurred(v) -> Optional[datetime]:
+    """'YYYY-MM-DDTHH:MM' typed in Central time -> UTC; empty = when it was entered."""
+    if not v:
+        return None
+    from zoneinfo import ZoneInfo
+    try:
+        t = datetime.strptime(str(v)[:16], "%Y-%m-%dT%H:%M").replace(tzinfo=ZoneInfo("America/Chicago"))
+    except ValueError:
+        raise BookitError("When did it happen? Pick a date and time.")
+    u = t.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    if u > datetime.utcnow() + timedelta(minutes=5):
+        raise BookitError("That time hasn't happened yet.")
+    return u
+
+
+def results_for(i: BookitInteraction, extra: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Plain sentences of what actually happened - only from saved state."""
+    extra = extra or {}
+    out = ["Saved %s by %s." % (ct_label(i.submitted_at or i.updated_at), i.submitted_by or i.created_by)]
+    if i.occurred_at:
+        out.append("Conversation happened %s." % ct_label(i.occurred_at))
+    for line in extra.get("done", []):
+        out.append(line)
+    sl = SYSTEM_LABELS.get(i.system_state or "", "")
+    if i.system_state == "scheduled":
+        out.append("Messaging: scheduled — %s. Not sent yet." % (i.system_detail or ""))
+    elif i.system_state == "submitted":
+        out.append("Messaging: handed to the system; nothing has been sent yet.")
+    elif i.system_state == "sent":
+        out.append("Messaging: %s." % (i.system_detail or "sent"))
+    elif i.system_state == "failed":
+        out.append("Messaging blocked: %s" % (i.system_detail or ""))
+    elif sl:
+        out.append("Messaging: %s%s." % (sl.lower(), (" — " + i.system_detail) if i.system_detail else ""))
+    for k in ("follow_up_warning", "list_warning", "guide_warning"):
+        if extra.get(k):
+            out.append("Not done: %s" % extra[k])
+    out.append("Official Restland record: update pending since %s (no connection — enter it by hand)."
+               % ct_label(i.official_pending_since) if i.official_state == "pending" else OFFICIAL_LABELS.get(i.official_state, ""))
+    return out
 
 
 def _facts(d: Dict[str, Any], who: str) -> str:
@@ -305,64 +391,137 @@ def _when(d: Dict[str, Any]) -> datetime:
 
 
 def _submit_follow_up(db, prog, w: Who, user_id: str, i: BookitInteraction, d: Dict[str, Any], rec) -> Dict[str, Any]:
+    from types import SimpleNamespace
     from app.models.models import Lead
     from app.services.bookit import system_contact as SC
     from app.services.programs import team_board as TB
     lead = db.query(Lead).filter(Lead.id == i.lead_id).first()
     who = w.name or w.user_name
+    org = prog.organization_id
     na = d.get("next_action") or ""
-    out: Dict[str, Any] = {}
-    # keep the follow-up list itself in step (same road as before)
-    fu = {"fu_date": datetime.utcnow().strftime("%-m/%-d/%Y")}
+    out: Dict[str, Any] = {"done": []}
+    # 1. No further contact: suppression NOW (management is told, not asked)
+    if d.get("decision") == "No further contact requested":
+        from app.services.programs import dnc
+        before = lead.status if lead else None
+        res = dnc.mark_do_not_contact(db, lead, SimpleNamespace(id=user_id, full_name=who),
+                                      reason="Family asked for no further contact (BookIT follow-up)")
+        audit(db, org, w, "family", lead.id, "do_not_contact", "status", before, "dnc", lead_id=lead.id,
+              reason=d.get("nfc_reason") or None)
+        i.system_state = "no_message"
+        i.system_detail = "Do Not Contact applied %s%s." % (ct_label(datetime.utcnow()),
+                                                            ", phone suppressed" if res.get("phone_suppressed") else "")
+        out["done"].append("Do Not Contact applied: no texts, emails or automated follow-ups go to this family.")
+        notify(db, org, MANAGEMENT, "follow_up", "Family asked for no further contact",
+               body="%s recorded it; Do Not Contact is already applied." % who, ref_type="follow_up", ref_id=i.follow_up_id)
+        _list(db, prog, w, user_id, i, {"done": True}, out)
+        return out
+    # 2. Wrong number: that number is unusable from now on; a new one is optional
+    if d.get("contact_result") == "Wrong number" and lead is not None:
+        from app.services.compliance_service import add_suppression_entry, usable_us_phone
+        if lead.phone and usable_us_phone(lead.phone):
+            try:
+                add_suppression_entry(db, org, lead.phone, "Wrong number reported by %s (BookIT)" % who)
+                out["done"].append("Number marked as wrong: no more texts to it. Email is unchanged.")
+            except Exception as exc:                     # noqa: BLE001
+                db.rollback()
+                out["list_warning"] = "the number couldn't be marked unusable (%s)" % str(exc)[:80]
+        audit(db, org, w, "family", lead.id, "wrong_number", "phone", "reported unusable", None, lead_id=lead.id)
+        if d.get("contact_correction"):
+            audit(db, org, w, "family", lead.id, "replacement_number", "phone", None, d["contact_correction"][:120],
+                  lead_id=lead.id, outcome="pending", reason="needs verification before use")
+            out["done"].append("Replacement contact recorded for verification (not used until verified).")
+    # 3. keep the follow-up list itself in step
+    fu: Dict[str, Any] = {"fu_date": datetime.utcnow().strftime("%-m/%-d/%Y")}
     result = {"Left voicemail": "Left voicemail", "No answer": "No answer", "Wrong number": "Wrong number"}.get(
         d.get("contact_result") or "")
     if d.get("decision") == "Declined this item" and na == "Close task with reason":
         result = "Not interested"
     if result:
         fu["fu_result"] = result
-    if na in ("Close task with reason", "Resolve need") or d.get("decision") == "No further contact requested":
+    if na in ("Close task with reason", "Resolve need"):
         fu["done"] = True
-    try:
-        TB.save(db, prog, {"manager": w.manager, "name": w.name}, user_id, "Follow-Ups", i.follow_up_id, fu)
-    except Exception as exc:                             # noqa: BLE001 - the update itself is saved
-        out["list_warning"] = str(exc)[:200]
+    _list(db, prog, w, user_id, i, fu, out)
+    if na in ("Close task with reason", "Resolve need"):
+        out["done"].append("Follow-up closed%s." % ((": " + d["close_reason"]) if d.get("close_reason") else ""))
     if d.get("more_info_needed"):
         i.system_state, i.system_detail = "needs_clarification", d.get("clarification", "")[:300]
-        notify(db, prog.organization_id, MANAGEMENT, "follow_up", "Follow-up needs clarification",
+        notify(db, org, MANAGEMENT, "follow_up", "Follow-up needs clarification",
                body="%s: %s" % (who, d.get("clarification", "")[:200]), ref_type="follow_up", ref_id=i.follow_up_id)
-        return out
-    if d.get("decision") == "No further contact requested":
-        i.system_state, i.system_detail = "no_message", "The family asked for no further contact. Management applies Do Not Contact."
-        notify(db, prog.organization_id, MANAGEMENT, "follow_up", "Family asked for no further contact",
-               body="%s recorded it on a follow-up." % who, ref_type="follow_up", ref_id=i.follow_up_id)
+        out["done"].append("Clarification task sent to management. No message goes out until it's answered.")
         return out
     if na == "Escalate for staff action":
         i.system_state, i.system_detail = "no_message", "Escalated to management."
-        notify(db, prog.organization_id, MANAGEMENT, "follow_up", "Follow-up escalated",
+        notify(db, org, MANAGEMENT, "follow_up", "Follow-up escalated",
                body="%s: %s" % (who, (d.get("what_said") or d.get("questions") or "")[:200]),
                ref_type="follow_up", ref_id=i.follow_up_id)
         return out
+    if na == "Queue planning guide/document delivery":
+        return _guide(db, prog, w, i, d, lead, out)
     if na not in SYSTEM_ACTIONS:
         i.system_state = "no_message"
-        i.system_detail = {"Book/reschedule appointment": "Booking is done from the follow-up itself.",
+        i.system_detail = {"Book/reschedule appointment": "Booking is done with Book appointment.",
                            "Request paperwork/signature": "Paperwork request recorded.",
-                           "Queue planning guide/document delivery": "Recorded for paperwork / mailing.",
                            "Verify customer information": "Recorded for verification.",
                            "Resolve need": "Need marked resolved on the follow-up.",
-                           "Close task with reason": "Follow-up closed: " + (d.get("close_reason") or "")}.get(na, "")
+                           "Close task with reason": "Follow-up closed."}.get(na, "")
         return out
+    return _hand(db, prog, i, lead, _facts(d, who), _when(d), who, out)
+
+
+def _list(db, prog, w, user_id, i, fu, out) -> None:
+    from app.services.programs import team_board as TB
+    try:
+        TB.save(db, prog, {"manager": w.manager, "name": w.name}, user_id, "Follow-Ups", i.follow_up_id, fu)
+    except Exception as exc:                             # noqa: BLE001 - the update itself is saved
+        out["list_warning"] = "the follow-up list wasn't updated (%s)" % str(exc)[:120]
+
+
+def _hand(db, prog, i, lead, facts: str, when: datetime, who: str, out) -> Dict[str, Any]:
+    from app.services.bookit import system_contact as SC
     if not SC.is_on(prog):
         i.system_state, i.system_detail = "no_message", "System messages are switched off."
         return out
-    why = SC.hand_over(db, prog, lead, _facts(d, who), _when(d), "BookIT follow-up update: %s" % who)
+    why = SC.hand_over(db, prog, lead, facts, when, "BookIT follow-up update: %s" % who)
     if why:
         i.system_state, i.system_detail = "failed", "Not handed to the system: %s." % why
         return out
-    when = _when(d)
     i.system_state = "scheduled" if when > datetime.utcnow() + timedelta(minutes=5) else "submitted"
-    i.system_detail = ("Planned for %s" % _ct(when)) if i.system_state == "scheduled" else \
+    i.system_detail = ("Planned for %s" % ct_label(when)) if i.system_state == "scheduled" else \
         "The system checks consent, hours and spacing before anything goes out."
     return out
+
+
+def _guide(db, prog, w, i, d, lead, out) -> Dict[str, Any]:
+    """Planning guide: mail = a tracked mailing request; email = the system sends it
+    (only with an address); in person = recorded as given."""
+    from app.services.bookit import workflow
+    m = d.get("guide_method")
+    if m == "mail":
+        try:
+            p = workflow.mail_request(db, prog.organization_id, w, i.lead_id,
+                                      {"address": d.get("guide_address"), "recipient": d.get("guide_recipient")})
+            out["done"].append("Mailing requested %s for %s. It shows Mailed only when management confirms it went out."
+                               % (ct_label(datetime.utcnow()), p.get("mail_recipient")))
+        except BookitError as e:
+            out["guide_warning"] = str(e)
+        i.system_state, i.system_detail = "no_message", "Planning guide goes by mail (tracked separately)."
+        return out
+    if m == "in_person":
+        workflow.set_paperwork(db, prog.organization_id, w, i.lead_id, {"ppg_channel": "in_person",
+                                                                        "ppg_recipient": d.get("guide_recipient") or ""})
+        i.system_state, i.system_detail = "no_message", "Planning guide recorded as given in person."
+        return out
+    email = (d.get("guide_email") or "").strip() or (getattr(lead, "email", None) or "")
+    if not email:
+        i.system_state, i.system_detail = "failed", "missing email address."
+        return out
+    if lead is not None and getattr(lead, "allow_email", True) is False:
+        i.system_state, i.system_detail = "failed", "the family's email is turned off."
+        return out
+    who = w.name or w.user_name
+    return _hand(db, prog, i, lead, _facts(dict(d, agreed_steps="Send the Personal Planning Guide by email to %s"
+                                                % email), who), datetime.utcnow(), who, out)
 
 
 def _submit_review(db, prog, w: Who, i: BookitInteraction, d: Dict[str, Any]) -> Dict[str, Any]:
@@ -374,7 +533,10 @@ def _submit_review(db, prog, w: Who, i: BookitInteraction, d: Dict[str, Any]) ->
             r = quick.schedule_follow_up(db, prog, w, i.appointment_id, d["next_on"],
                                          d.get("next_detail") or d.get("next_action") or "Follow up from the review")
             out["follow_up"] = r
-            i.system_detail = "Follow-up on %s for %s." % (d["next_on"], r.get("assigned") or "the advisor")
+            day = datetime.strptime(d["next_on"], "%Y-%m-%d").strftime("%b %-d, %Y")
+            i.system_detail = "Follow-up on %s for %s." % (day, r.get("assigned") or "the advisor")
+            out.setdefault("done", []).append("Follow-up assigned to %s for %s (time not specified)."
+                                              % (r.get("assigned") or "the advisor", day))
         except BookitError as e:
             out["follow_up_warning"] = str(e)
     return out
@@ -392,16 +554,24 @@ def official_pending(db: Session, prog, w: Who) -> List[Dict[str, Any]]:
     return [to_dict(r) for r in rows]
 
 
-def official_confirm(db: Session, prog, w: Who, rec_id: str) -> Dict[str, Any]:
-    """A person confirms they entered it in Restland's official system."""
+def official_confirm(db: Session, prog, w: Who, rec_id: str, version: Optional[int] = None,
+                     ref: Optional[str] = None) -> Dict[str, Any]:
+    """A person confirms they entered THIS version in Restland's official
+    system. A correction is a new record and stays pending on its own."""
     if not w.admin:
         raise BookitError("Only management confirms the official record.", 403)
     r = db.query(BookitInteraction).filter(BookitInteraction.organization_id == prog.organization_id,
-                                           BookitInteraction.id == rec_id).first()
+                                           BookitInteraction.id == rec_id).with_for_update().first()
     if r is None or r.status != "submitted":
         raise BookitError("Not found.", 404)
-    audit(db, prog.organization_id, w, "interaction", r.id, "update", "official_state", r.official_state, "confirmed")
+    if version is not None and int(version) != r.version:
+        raise BookitError("That's a different version than the one you're confirming. Reload first.", 409)
+    if r.official_state == "confirmed":
+        return to_dict(r)
+    audit(db, prog.organization_id, w, "interaction", r.id, "official_confirmed", "official_state", r.official_state,
+          "confirmed v%s" % r.version, lead_id=r.lead_id, reason=(ref or None))
     r.official_state, r.official_by, r.official_at = "confirmed", w.name or w.user_name, datetime.utcnow()
+    r.official_version, r.official_ref = r.version, ((ref or "").strip()[:200] or None)
     db.commit()
     return to_dict(r)
 
@@ -419,7 +589,8 @@ def follow_up_cards(db: Session, prog, w: Who) -> Dict[str, Any]:
     fus = [f for f in TB.work(db, prog, person=None if w.manager else w.name)["follow_ups"]
            if str(f.get("id", "")).startswith("FU-")]
     ids = [f["id"] for f in fus]
-    out: Dict[str, Any] = {i: {"latest": None, "draft": False, "delivery_issue": None, "last_at": None} for i in ids}
+    out: Dict[str, Any] = {i: {"latest": None, "draft": False, "delivery_issue": None, "last_at": None,
+                               "updated_at": None, "updated_by": None} for i in ids}
     if not ids:
         return out
     me = w.name or w.user_name
@@ -429,14 +600,24 @@ def follow_up_cards(db: Session, prog, w: Who) -> Dict[str, Any]:
                                                      BookitInteraction.follow_up_id.in_(chunk))
                   .order_by(BookitInteraction.created_at).all()):
             o = out[r.follow_up_id]
+            stamp = iso_utc(r.submitted_at or r.updated_at)
+            if stamp and (o["updated_at"] or "") < stamp:
+                o["updated_at"], o["updated_by"] = stamp, r.submitted_by or r.updated_by or r.created_by
             if r.status == "draft":
                 o["draft"] = o["draft"] or r.created_by == me
                 continue
             d = json.loads(r.data_json or "{}")
-            o["latest"] = {"at": r.submitted_at.isoformat() + "Z" if r.submitted_at else None, "by": r.created_by,
+            o["latest"] = {"at": iso_utc(r.submitted_at), "by": r.submitted_by or r.created_by,
                            "contact_person": d.get("contact_person"), "relationship": d.get("contact_relationship"),
                            "decision": d.get("decision"), "next_action": d.get("next_action"),
-                           "agreed_on": d.get("agreed_on"), "system_state": r.system_state}
+                           "agreed_on": d.get("agreed_on"), "agreed_time": d.get("agreed_time"),
+                           "system_state": r.system_state}
+        from app.models.program_models import HandoffPendingEdit as E
+        for rid, at, by in (db.query(E.row_id, E.created_at, E.by_name).filter(
+                E.organization_id == prog.organization_id, E.row_id.in_(chunk)).all()):
+            stamp = iso_utc(at)
+            if stamp and (out[rid]["updated_at"] or "") < stamp:
+                out[rid]["updated_at"], out[rid]["updated_by"] = stamp, by
         convs = [x[3:] for x in chunk]
         last = {}
         for cid, role, delivery, reason, at in (db.query(T.conversation_id, T.role, T.delivery, T.reason, T.created_at)
@@ -445,7 +626,7 @@ def follow_up_cards(db: Session, prog, w: Who) -> Dict[str, Any]:
             last[cid] = (role, delivery, reason, at)
         for cid, (role, delivery, reason, at) in last.items():
             o = out["FU-" + cid]
-            o["last_at"] = at.isoformat() + "Z" if at else None
+            o["last_at"] = iso_utc(at)
             if role == "ai" and delivery in ("blocked", "dropped", "failed"):
                 o["delivery_issue"] = plain_block(reason)
     return out

@@ -1869,6 +1869,10 @@ COLUMNS_TO_ADD = [
     ("bookit_paperwork", "mail_done_at", "TIMESTAMP"),
     ("bookit_paperwork", "mail_done_by", "VARCHAR"),
     ("bookit_paperwork", "mail_note", "VARCHAR"),
+    # Dec 6 timestamps revision - the shared BookIT audit trail
+    ("bookit_audit", "lead_id", "VARCHAR"),
+    ("bookit_audit", "source", "VARCHAR"),
+    ("bookit_audit", "outcome", "VARCHAR"),
 ]
 
 # New whole tables to create — uses CREATE TABLE IF NOT EXISTS so safe on every boot.

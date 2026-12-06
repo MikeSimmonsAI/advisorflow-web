@@ -174,10 +174,12 @@ def interactions_official(response: Response, db: Session = Depends(get_db), use
 
 
 @router.post("/interactions/{rec_id}/official-confirm")
-def interactions_official_confirm(rec_id: str, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+def interactions_official_confirm(rec_id: str, body: Optional[Body] = None, db: Session = Depends(get_db),
+                                  user: User = Depends(require_tenant_user)):
     prog, w = _ctx(db, user)
+    d = (body.data or {}) if body else {}
     try:
-        return interactions.official_confirm(db, prog, w, rec_id)
+        return interactions.official_confirm(db, prog, w, rec_id, d.get("version"), d.get("ref"))
     except core.BookitError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 
@@ -379,6 +381,20 @@ def family(lead_id: str, response: Response, db: Session = Depends(get_db),
         "timeline": [{"at": n.created_at.isoformat() + "Z" if n.created_at else None, "body": n.body[:1000],
                       "by_person": bool(n.author_user_id)} for n in notes],
     }
+
+
+@router.get("/families/{lead_id}/activity")
+def family_activity(lead_id: str, response: Response, limit: int = 50, before: Optional[str] = None,
+                    db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """The family's activity, newest first, paginated (Dec 6 timestamps)."""
+    from app.services.bookit import activity
+    _nostore(response)
+    prog, w = _ctx(db, user)
+    try:
+        core.require_family(db, prog, w, lead_id)
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return activity.family(db, prog, w, lead_id, limit=limit, before=before)
 
 
 @router.patch("/families/{lead_id}/paperwork")

@@ -120,7 +120,13 @@ class BookitAudit(Base):
     reason = Column(Text, nullable=True)
     user_id = Column(String, nullable=True)
     user_name = Column(String, nullable=True)
-    at = Column(DateTime, default=datetime.utcnow)
+    at = Column(DateTime, default=datetime.utcnow)      # UTC, set by the server
+    # Dec 6 timestamps revision: which family it concerns, who/what did it,
+    # and whether it worked. Rows written before this have none of these
+    # (shown as "not recorded"; nothing is back-filled or guessed).
+    lead_id = Column(String, nullable=True, index=True)
+    source = Column(String, nullable=True)              # advisor | manager | automation | integration | import | migration
+    outcome = Column(String, nullable=True)             # succeeded | failed | pending | blocked
 
 
 class BookitPaperwork(Base):
@@ -468,6 +474,14 @@ class BookitInteraction(Base):
     official_at = Column(DateTime, nullable=True)
     created_by = Column(String, nullable=True)
     created_by_user = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow)            # entered (UTC)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_by = Column(String, nullable=True)
     submitted_at = Column(DateTime, nullable=True)
+    submitted_by = Column(String, nullable=True)
+    occurred_at = Column(DateTime, nullable=True)                     # when the conversation happened, if not now
+    submit_key = Column(String, nullable=True, index=True)            # a retried submit returns the first result
+    events_json = Column(Text, nullable=True)                         # messaging state transitions [{state, at, detail}]
+    official_pending_since = Column(DateTime, nullable=True)
+    official_version = Column(Integer, nullable=True)                 # the version that was confirmed
+    official_ref = Column(String, nullable=True)

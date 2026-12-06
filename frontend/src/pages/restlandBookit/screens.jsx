@@ -535,7 +535,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
         <button className="bk-btn" onClick={() => setMode('close')}><Icon name="check" />{d.disposition?.closed_at ? 'View ticket' : 'Close ticket'}</button></>)
   return (
     <Panel wide title={a.family || 'Appointment'} sub={mode === 'view' ? 'Family file · Appointment review' : `${fmtDate(a.date)} · ${fmtTime(a.time)} CT · ${(VISIT[a.visit] || VISIT.unknown)[0]}`} onClose={tryClose}
-      foot={mode === 'view' ? <>{viewFoot}{reviewFoot}</> : null}>
+      foot={mode === 'view' ? reviewFoot : null}>
       {mode === 'handoff' && <Handoff id={id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'move' && <MoveAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
       {mode === 'cancel' && <CancelAppointment id={id} a={a} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} />}
@@ -550,7 +550,7 @@ export function AppointmentPanel({ id, onClose, startClose, startMode }) {
           {d.sales.map(x => <div key={x.id} className="bk-line flat"><span>{usd(x.net_cents)} · {label(x.status)}{x.contract_ref ? ' · #' + x.contract_ref : ''}{x.sale_date ? ' · ' + fmtDate(x.sale_date) : ''}</span></div>)}
           <p className="faint">Add another only if it's a separate contract.</p></div>}
         <SaleEditor appointmentId={id} leadId={d.lead_id} onDone={() => { reload(); refresh(); setMode('view') }} onCancel={() => setMode('view')} /></>}</>}
-      {mode === 'view' && <ReviewWorkspace d={d} id={id} startOutcome={outcomeStart} setDirtyRef={r => { dirty.current = !!r.current }} setFoot={setReviewFoot}
+      {mode === 'view' && <ReviewWorkspace d={d} id={id} startOutcome={outcomeStart} actions={viewFoot} setDirtyRef={r => { dirty.current = !!r.current }} setFoot={setReviewFoot}
         onShortcut={m => setMode(m)} />}
     </Panel>
   )
@@ -1100,7 +1100,7 @@ export function FollowUps() {
       <div className="bk-sticky"><div className="bk-seg wrap">{FU_VIEWS.map(([k, l]) => <button key={k} className={st.view === k ? 'on' : ''} onClick={() => set({ view: k, page: 0 })}>{l}<span className="n">{num(counts[k])}</span></button>)}</div></div>
       <section className="bk-card"><h2>Follow-up queue<small>{num(rows.length)} {rows.length === 1 ? 'follow-up' : 'follow-ups'}</small></h2>
         {rows.length === 0 ? <p className="bk-line muted">No follow-ups match these filters.</p>
-          : <FuCards rows={rows.slice(page * FU_PAGE, page * FU_PAGE + FU_PAGE)} cards={cards} t={t} showWho={me.me.manager} active={panel}
+          : <FuList rows={rows.slice(page * FU_PAGE, page * FU_PAGE + FU_PAGE)} cards={cards} t={t} showWho={me.me.manager} active={panel}
             onOpen={(id, el) => { back.current = el; setPanel(id) }} />}
         <Pager page={page} size={FU_PAGE} total={rows.length} set={n => set({ page: n })} /></section>
       {st.view !== 'delivery' && counts.delivery > 0 && <div className="bk-note warn"><b>Delivery issues ({num(counts.delivery)})</b> — messages the system couldn't send. The follow-ups stay open. <button className="bk-btn sm" onClick={() => set({ view: 'delivery', page: 0 })}>Open delivery issues</button></div>}
@@ -1400,7 +1400,7 @@ function FamilyPanel({ id, onClose }) {
       {tab === 'network' && <div className="bk-card">{d.evo6.length ? d.evo6.map(b => <div key={b.id}>{b.label}: {b.progress.collected} contacts · {label(b.collection_status)}</div>) : <Empty>No family network yet.</Empty>}
         {d.named_in.length > 0 && <p className="faint">Also named in {d.named_in.length} other family network(s).</p>}</div>}
       {tab === 'sales' && <div className="bk-card">{d.sales.length ? d.sales.map(s => <div key={s.id} className="bk-row"><div className="ic"><Icon name="dollar" /></div><div><div className="t">{usd(s.net_cents)}</div><div className="d">{label(s.acquisition_source)} · {s.contract_ref || ''}</div></div><div className="r"><span className="badge">{label(s.status)}</span></div></div>) : <Empty>No sales recorded.</Empty>}</div>}
-      {tab === 'activity' && <div className="bk-card">{d.timeline.map((n, i) => <div key={i} className="bk-row" style={{ cursor: 'default' }}><div className="ic"><Icon name={n.by_person ? 'user' : 'spark'} /></div><div style={{ minWidth: 0 }}><div className="d" style={{ whiteSpace: 'normal' }}>{n.body}</div></div><div className="r faint">{fmtStamp(n.at)}</div></div>)}</div>}
+      {tab === 'activity' && <div className="bk-card"><Timeline leadId={id} limit={30} /></div>}
     </Panel>
   )
 }
@@ -2172,38 +2172,6 @@ export function TeamGlance() {
 // CUSTOMER MESSAGES. Nothing in these screens writes or sends a message.
 // ════════════════════════════════════════════════════════════════════════
 
-function useInteraction(kind, target) {
-  const { say } = useBk()
-  const [rec, , setRec] = useData(R + '/interactions/' + kind + '/' + encodeURIComponent(target), [kind, target])
-  const [v, setV] = useState(null)
-  const [state, setState] = useState('')            // '', 'saving', 'saved', 'failed'
-  const dirty = useRef(false)
-  useEffect(() => { if (rec && v === null) setV({ ...(rec.draft?.data || {}) }) }, [rec])   // eslint-disable-line react-hooks/exhaustive-deps
-  const set = (k, x) => { setV(o => ({ ...o, [k]: x })); dirty.current = true; setState('') }
-  const save = async submit => {
-    if (state === 'saving') return null
-    setState('saving')
-    try {
-      const r = await api.post(R + '/interactions/' + kind + '/' + encodeURIComponent(target),
-        { data: { data: v, submit, version: rec.draft ? rec.draft.version : undefined } })
-      dirty.current = false
-      setState('saved')
-      const fresh = await api.get(R + '/interactions/' + kind + '/' + encodeURIComponent(target))
-      setRec(fresh)
-      if (submit) setV({})
-      say(submit ? 'Submitted. ' + (r.record.system_label || '') + (r.follow_up_warning ? ' Follow-up not scheduled: ' + r.follow_up_warning : '')
-        : 'Draft saved. Nothing goes to the family from a draft.')
-      return r
-    } catch (e) {
-      setState('failed')                                // input stays as typed
-      say(e.message || 'That did not save', true)
-      if (/draft/i.test(e.message || '')) api.get(R + '/interactions/' + kind + '/' + encodeURIComponent(target)).then(setRec).catch(() => {})
-      return null
-    }
-  }
-  return { rec, v, set, save, state, dirty }
-}
-
 function Pick({ label: l, value, onChange, opts, blank = true, req }) {
   return <div className="bk-field gold"><label>{l}{req && <span className="req"> *</span>}</label>
     <select value={value || ''} onChange={e => onChange(e.target.value)}>{blank && <option value="" />}{opts.map(o => <option key={o}>{o}</option>)}</select></div>
@@ -2221,112 +2189,7 @@ function Chips({ opts, value, onChange, label: l }) {
     <label key={o} className={on.has(o) ? 'on' : ''}><input type="checkbox" checked={on.has(o)}
       onChange={e => { const n = new Set(on); e.target.checked ? n.add(o) : n.delete(o); onChange([...n]) }} />{on.has(o) && <Icon name="check" />}{o}</label>)}</fieldset>
 }
-function SysState({ r }) {
-  if (!r) return <span className="bk-sys">System messaging: <b>Awaiting advisor update</b></span>
-  const bad = r.system_state === 'failed', clar = r.system_state === 'needs_clarification'
-  return <span className={'bk-sys' + (bad ? ' bad' : clar ? ' warn' : '')}>System messaging: <b>{r.system_label || '—'}</b>{r.system_detail ? ' · ' + r.system_detail : ''}</span>
-}
-function SaveStatus({ state, rec }) {
-  const last = rec?.history?.[0]
-  return <span className="bk-savestate">
-    BookIT: {state === 'saving' ? 'Saving…' : state === 'failed' ? <b className="bk-err">Not saved — your input is still here</b> : state === 'saved' ? 'Saved' : rec?.draft ? 'Draft saved' : 'Unsaved'}
-    <span className="sep">|</span>{last ? last.official_label : 'Official record: not submitted'}</span>
-}
-
 // ── Family file & appointment review ───────────────────────────────────
-
-function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome }) {
-  const { me } = useBk()
-  const [tab, setTab] = useState('review')
-  const [opts] = useData(R + '/interaction-options')
-  const I = useInteraction('appointment_review', id)
-  const a = d.appointment || {}
-  setDirtyRef(I.dirty)
-  const v = I.v || {}
-  const ro = me.me.view_only
-  useEffect(() => {
-    setFoot(ro ? null : <>
-      {I.dirty.current && <span className="bk-unsaved">● Unsaved changes</span>}
-      <SaveStatus state={I.state} rec={I.rec} />
-      <button className="bk-btn" disabled={I.state === 'saving'} onClick={() => I.save(false)}>Save draft</button>
-      <button className="bk-btn pri" disabled={I.state === 'saving'} onClick={() => I.save(true)}>{I.state === 'saving' ? 'Saving…' : 'Save review'}</button></>)
-  })                                                           // eslint-disable-line react-hooks/exhaustive-deps
-  if (!opts || !I.rec || I.v === null) return <Skeleton rows={8} />
-  const s = I.set
-  const tabs = [['review', 'Review'], ['family', 'Family details'], ['documents', 'Documents'], ['conversation', 'Conversation'], ['history', 'History']]
-  return <div className="bk-ws">
-    <div className="bk-ws-head">
-      <div className="bk-ws-ctx"><Icon name="calendar" />{fmtDate(a.date, { weekday: 'short', month: 'short', day: 'numeric' })} · {fmtTime(a.time)} CT
-        <span className="sep">|</span><VisitTag v={a.visit} /><span className="sep">|</span><Icon name="user" />Advisor: {d.assigned || '—'}
-        <span className="sep">|</span><Pill>{a.outcome || a.status}</Pill></div>
-      {!ro && <div className="bk-qabar">
-        <button className="bk-btn bk-qa sale" onClick={() => onShortcut('sale')}><Icon name="tag" />Record sale{d.sales?.length ? <em>{d.sales.length}</em> : null}</button>
-        <button className="bk-btn bk-qa six" onClick={() => onShortcut('evo6')}><Icon name="layers" />Six-Block<em>{d.evo6?.collected || 0}/6</em></button>
-        <button className="bk-btn bk-qa" onClick={() => onShortcut('need')}><Icon name="addcircle" />Add need</button></div>}
-    </div>
-    {!I.rec.linked && <div className="bk-note">This appointment isn't linked to a family record. Nothing can be saved to a family until management links it.</div>}
-    <div className="bk-tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
-
-    {tab === 'review' && <div className="bk-ws-grid">
-      <div>
-        <section className="bk-card"><h2><Icon name="text" />Appointment conversation</h2>
-          {!ro && <UpdateBlock d={d} onSaved={() => {}} setMode={onShortcut} startOutcome={startOutcome} compact />}
-          <div className="bk-grid g2">
-            <Line label="Who attended / gave information" value={v.attendees} onChange={x => s('attendees', x)} ph="e.g. Belinda and her son Marcus" />
-            <Line label="Whose arrangements are being discussed" value={v.about_person} onChange={x => s('about_person', x)} ph="e.g. Belinda (her own plans)" /></div>
-          <Chips label="Topics discussed" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
-          <Area label="Arrangements reviewed" value={v.arrangements_reviewed} onChange={x => s('arrangements_reviewed', x)} />
-          <div className="bk-grid g2">
-            <Area label="Coverage confirmed" value={v.coverage_confirmed} onChange={x => s('coverage_confirmed', x)} hint="Only what you actually saw or verified." />
-            <Area label="Still unresolved / not confirmed" value={v.unresolved_questions} onChange={x => s('unresolved_questions', x)} hint="Not seeing it in BookIT doesn't mean they don't have it." /></div>
-          <Area label="Needs discussed" value={v.needs_discussed} onChange={x => s('needs_discussed', x)} />
-          <div className="bk-grid g2">
-            <Area label="Their questions" value={v.questions} onChange={x => s('questions', x)} />
-            <Area label="Concerns and preferences" value={v.concerns} onChange={x => s('concerns', x)} /></div>
-          <Area label="Options or recommendations explained" value={v.recommendations} onChange={x => s('recommendations', x)} />
-          <div className="bk-grid g2">
-            <Pick label="Family's decision" value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} />
-            <Line label="Reason for waiting" value={v.reason_waiting} onChange={x => s('reason_waiting', x)} ph="e.g. Wants pricing first" /></div>
-          <Area label="Information you promised them" value={v.promised} onChange={x => s('promised', x)} rows={2} />
-          <Area label="Facts the family has confirmed (may go in the official summary)" value={v.customer_facts} onChange={x => s('customer_facts', x)} rows={2} />
-          <Area label="Internal notes (staff only — never sent to the family)" value={v.internal_notes} onChange={x => s('internal_notes', x)} rows={2} />
-        </section>
-        <CoverageTable apptId={id} ro={ro} onAddNeed={() => onShortcut('need')} />
-      </div>
-      <div>
-        <PaperworkCard leadId={d.lead_id} apptId={id} ro={ro} />
-        <section className="bk-card"><h2><Icon name="calendar" />Next follow-up</h2>
-          <Pick label="Next action" value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} />
-          <div className="bk-grid g2">
-            <Line label="Follow-up date" type="date" min={today()} value={v.next_on} onChange={x => s('next_on', x)} />
-            <Line label="Advisor" value={d.assigned || ''} onChange={() => {}} /></div>
-          <Line label="What the follow-up is for" value={v.next_detail} onChange={x => s('next_detail', x)} ph="e.g. Opening & closing pricing" />
-          <p className="faint">With a date, submitting the review puts a follow-up on {d.assigned || "the advisor"}'s list. Saving a review never sends a message; the system decides any message from what you record.</p>
-        </section>
-      </div>
-      <section className="bk-card bk-ws-wide"><h2><Icon name="repeat" />Recent activity</h2><Activity d={d} rec={I.rec} /></section>
-    </div>}
-    {tab === 'family' && <section className="bk-card"><dl className="bk-kv">
-      <dt>Family</dt><dd>{a.family}</dd>{me.me.manager && <><dt>Phone</dt><dd>{a.phone || '—'}</dd><dt>Email</dt><dd>{a.email || '—'}</dd></>}
-      {a.home_address && <><dt>Home address</dt><dd>{a.home_address}</dd></>}
-      <dt>Came from</dt><dd>{label(d.attribution?.acquisition_source)}</dd><dt>Family's advisor</dt><dd>{d.case_owner || d.assigned || '—'}</dd></dl></section>}
-    {tab === 'documents' && <PaperworkCard leadId={d.lead_id} apptId={id} ro={ro} />}
-    {tab === 'conversation' && <section className="bk-card"><h2>Conversation<small>read-only</small></h2>
-      {d.conversation.length === 0 ? <Empty>No messages yet.</Empty> : d.conversation.slice(0, 40).map((m, i) => (
-        <div key={i} className={'bk-msg ' + m.dir}>{m.body}<small>{m.channel} · {fmtStamp(m.at)}</small></div>))}</section>}
-    {tab === 'history' && <section className="bk-card"><h2>History</h2><Activity d={d} rec={I.rec} all /></section>}
-  </div>
-}
-
-function Activity({ d, rec, all }) {
-  const items = [...(rec.family_history || []).map(h => ({ at: h.submitted_at, t: (h.kind === 'follow_up' ? 'Follow-up update' : 'Appointment review') + ' · ' + (h.created_by || ''),
-    body: [h.data.contact_result, h.data.decision, h.data.next_action].filter(Boolean).join(' · ') || h.data.arrangements_reviewed || h.data.what_said || '',
-    extra: h.official_label })),
-  ...(d.notes || []).map(n => ({ at: n.at, t: 'Note', body: n.body }))].sort((x, y) => String(y.at).localeCompare(String(x.at)))
-  if (!items.length) return <p className="faint">Saved notes, reviews and follow-up updates appear here with advisor and time.</p>
-  return <div>{items.slice(0, all ? 100 : 6).map((x, i) => <div key={i} className="bk-act"><b>{x.t}</b><span className="faint">{fmtStamp(x.at)}</span>
-    <div>{x.body}</div>{x.extra && <small className="faint">{x.extra}</small>}</div>)}</div>
-}
 
 function CoverageTable({ apptId, ro, onAddNeed }) {
   const { say } = useBk()
@@ -2417,23 +2280,239 @@ function PaperworkCard({ leadId, apptId, ro }) {
 
 // ── Follow-up queue cards + documentation workspace ─────────────────────
 
-function FuCards({ rows, cards, t, showWho, onOpen, active }) {
-  return <div className="bk-fucards">{rows.map(f => { const c = cards?.[f.id] || {}; const L = c.latest || {}
-    const why = (f.why || '').split('\n')[0].replace(/^Needs a person:?\s*/i, '')
-    return <button key={f.id} className={'bk-fucard' + (active === f.id ? ' on' : '')} onClick={e => onOpen(f.id, e.currentTarget)}>
-      <div className="top"><b>{f.family}</b>
-        {f.new_reply ? <span className="bk-pill err">New reply</span> : isOverdue(f, t) ? <span className="bk-pill gold">Overdue</span>
-          : f.follow_up_on === t ? <span className="bk-pill gold">Due today</span> : null}
-        {c.delivery_issue && <span className="bk-pill err" title={c.delivery_issue}>Delivery issue</span>}
-        {c.draft && <span className="bk-pill">Draft</span>}</div>
-      <div><Icon name="user" />Contact: {L.contact_person ? L.contact_person + (L.relationship ? ' · ' + L.relationship : '') : f.family}</div>
-      <div><Icon name="note" />Reason: {why || '—'}</div>
-      <div><Icon name="text" />Last message: {f.said ? '“' + f.said.slice(0, 90) + (f.said.length > 90 ? '…' : '') + '”' : <span className="faint">none</span>}</div>
-      <div><Icon name="check" />Next: {L.next_action || nextAction(f)}{f.follow_up_on ? ' · ' + fmtDate(f.follow_up_on, { month: 'short', day: 'numeric' }) : ''}{showWho ? ' · ' + (f.assigned || 'Unassigned') : ''}</div>
-      {c.last_at && <div className="faint">Last interaction {ctStamp(c.last_at)} CT</div>}
-    </button> })}</div>
+
+// ── shared: times, save results, activity ───────────────────────────────
+// Instants come from the server in UTC ("...Z"); shown in Central with the
+// right CST/CDT. Date-only values (due dates) are shown as dates, never as a
+// made-up midnight time.
+const CT = 'America/Chicago'
+export function ctFull(iso, seconds) {
+  if (!iso) return 'time not recorded'
+  const d = new Date(iso)
+  const day = d.toLocaleDateString('en-US', { timeZone: CT, month: 'short', day: 'numeric', year: 'numeric' })
+  const tm = d.toLocaleTimeString('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}), timeZoneName: 'short' })
+  return day + ' at ' + tm
+}
+function ago(iso) {
+  if (!iso) return ''
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'
+}
+function When({ iso }) { return iso ? <time dateTime={iso} title={ctFull(iso, true)}>{ctFull(iso)}</time> : <span className="faint">not recorded</span> }
+
+function useInteraction(kind, target) {
+  const { say } = useBk()
+  const [rec, , setRec] = useData(R + '/interactions/' + kind + '/' + encodeURIComponent(target), [kind, target])
+  const [v, setV] = useState(null)
+  const [occurred, setOccurred] = useState('')
+  const [state, setState] = useState('')
+  const [results, setResults] = useState(null)
+  const [, bump] = useState(0)
+  const dirty = useRef(false)
+  const key = useRef(newKey())
+  useEffect(() => { if (rec && v === null) setV({ ...(rec.draft?.data || {}) }) }, [rec])   // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (k, x) => { setV(o => ({ ...o, [k]: x })); if (!dirty.current) bump(n => n + 1); dirty.current = true; setState('') }
+  const reload = () => api.get(R + '/interactions/' + kind + '/' + encodeURIComponent(target)).then(setRec).catch(() => {})
+  const save = async (submit, extra = {}) => {
+    if (state === 'saving') return null
+    setState('saving'); setResults(null)
+    try {
+      const r = await api.post(R + '/interactions/' + kind + '/' + encodeURIComponent(target), { data: {
+        data: v, submit, version: rec.draft ? rec.draft.version : undefined, occurred_at: occurred || undefined,
+        submit_key: submit ? key.current : undefined, ...extra } })
+      dirty.current = false
+      setState(submit ? 'submitted' : 'saved')
+      setResults(r.results || [])
+      if (submit) { setV({}); setOccurred(''); key.current = newKey() }
+      reload()
+      say(submit ? 'Update saved.' : 'Draft saved.')
+      return r
+    } catch (e) {
+      setState('failed')                                 // the form keeps what was typed
+      setResults([(e.message || 'That did not save') + (/draft/i.test(e.message || '') ? '' : ' Nothing was submitted; your input is still here.')])
+      reload()
+      return null
+    }
+  }
+  return { rec, v, set, save, state, dirty, occurred, setOccurred, results }
 }
 
+function Results({ I }) {
+  if (!I.results) return null
+  const bad = I.state === 'failed'
+  const partial = !bad && I.results.some(x => /^(Messaging blocked|Not done)/.test(x))
+  return <div className={'bk-saveres' + (bad ? ' bad' : partial ? ' part' : '')} role="status" aria-live="polite">
+    {partial && <div><b>Saved — but not everything went through:</b></div>}
+    {I.results.map((x, i) => <div key={i}>{/^(Messaging blocked|Not done)/.test(x) ? <b>{x}</b> : x}</div>)}</div>
+}
+
+function Statuses({ rec }) {
+  const last = rec?.history?.[0]
+  return <dl className="bk-states">
+    <dt>BookIT</dt><dd>{rec?.draft ? <>Draft saved <When iso={rec.draft.updated_at} /> by {rec.draft.updated_by || rec.draft.created_by}</> : last ? <>Saved <When iso={last.submitted_at} /> by {last.submitted_by || last.created_by}</> : 'Nothing saved yet'}</dd>
+    <dt>Messaging</dt><dd>{last ? <>{last.system_label || '—'}{last.system_detail ? ' · ' + last.system_detail : ''}{last.events?.length ? <> · <When iso={last.events[last.events.length - 1].at} /></> : null}</> : 'Awaiting advisor update'}</dd>
+    <dt>Official Restland record</dt><dd>{!last ? 'Not submitted' : last.official_state === 'confirmed' ? <>Confirmed entered <When iso={last.official_at} /> by {last.official_by} (version {last.official_version}){last.official_ref ? ' · ' + last.official_ref : ''}</>
+      : <>Update pending since <When iso={last.official_pending_since} />. BookIT is not connected to it.</>}</dd></dl>
+}
+
+const TK = { customer: 'Customer', entry: 'Entered', system: 'System', provider: 'Provider' }
+export function Timeline({ leadId, limit = 15, compact }) {
+  const [d, , setD] = useData(leadId ? R + '/families/' + encodeURIComponent(leadId) + '/activity?limit=' + limit : null, [leadId, limit])
+  const [busy, setBusy] = useState(false)
+  if (!leadId) return <Empty>No family record linked.</Empty>
+  if (!d) return <Skeleton rows={4} />
+  const more = async () => {
+    setBusy(true)
+    try { const n = await api.get(R + '/families/' + encodeURIComponent(leadId) + '/activity?limit=' + limit + '&before=' + encodeURIComponent(d.next_before)); setD({ ...n, items: [...d.items, ...n.items] }) } catch { /* keep what's shown */ }
+    setBusy(false)
+  }
+  if (!d.items.length) return <p className="faint">Nothing recorded yet.</p>
+  return <ol className={'bk-tl' + (compact ? ' compact' : '')}>{d.items.map(e => <li key={e.id} className={'k-' + e.kind}>
+    <div className="h"><b>{e.what}</b>{e.status && <span className={'bk-pill ' + (/fail|block|not sent/.test(e.status) ? 'err' : /pending|waiting|held/.test(e.status) ? 'gold' : '')}>{e.status}</span>}</div>
+    <div className="m"><time dateTime={e.at} title={e.at_label}>{e.at_label}</time> · {e.actor}{e.time_kind ? ' · ' + (TK[e.time_kind] || e.time_kind) + ' time' : ''}{e.record?.corrects ? ' · corrects an earlier entry' : ''}</div>
+    {(e.before || e.after) && <div className="c">{e.before ? <><s>{String(e.before).slice(0, 160)}</s> → </> : null}{String(e.after || '').slice(0, 300)}</div>}
+    {e.note && <div className="n">{e.note}</div>}</li>)}
+    {d.more && <li className="more"><button className="bk-btn sm" disabled={busy} onClick={more}>{busy ? 'Loading…' : 'Show older'}</button></li>}</ol>
+}
+
+// ── Family file & appointment review ─────────────────────────────────────
+// A context · B conversation & history (beside) · C outcome & short review
+// · D next action · E supporting details, opened as needed.
+function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome, actions }) {
+  const { me } = useBk()
+  const [tab, setTab] = useState('review')
+  const [opts] = useData(R + '/interaction-options')
+  const I = useInteraction('appointment_review', id)
+  const a = d.appointment || {}
+  setDirtyRef(I.dirty)
+  const v = I.v || {}
+  const ro = me.me.view_only
+  useEffect(() => {
+    setFoot(ro ? null : <>
+      {I.dirty.current && <span className="bk-unsaved" aria-live="polite">● Unsaved</span>}
+      <button className="bk-link" disabled={I.state === 'saving'} onClick={() => I.save(false)}>Save draft</button>
+      <button className="bk-btn pri" disabled={I.state === 'saving'} onClick={() => I.save(true)}>{I.state === 'saving' ? 'Saving…' : 'Save review'}</button></>)
+  })                                                           // eslint-disable-line react-hooks/exhaustive-deps
+  if (!opts || !I.rec || I.v === null) return <Skeleton rows={8} />
+  const s = I.set
+  const last = I.rec.history[0]
+  const tabs = [['review', 'Review'], ['family', 'Family details'], ['documents', 'Documents'], ['history', 'History']]
+  return <div className="bk-ws">
+    <div className="bk-ws-head">
+      <div className="bk-ws-ctx"><b>{fmtDate(a.date, { weekday: 'short', month: 'short', day: 'numeric' })} · {fmtTime(a.time)} CT</b>
+        <span className="sep">|</span><VisitTag v={a.visit} /><span className="sep">|</span>{d.assigned || 'Unassigned'}
+        <span className="sep">|</span><Pill>{a.outcome || a.status}</Pill>
+        {last && <><span className="sep">|</span><span className="faint">Last review <When iso={last.submitted_at} /> · {last.submitted_by}</span></>}</div>
+      {!ro && <div className="bk-qabar">
+        <button className="bk-btn bk-qa sale" onClick={() => onShortcut('sale')}><Icon name="tag" />Record sale{d.sales?.length ? <em>{d.sales.length}</em> : null}</button>
+        <button className="bk-btn bk-qa six" onClick={() => onShortcut('evo6')}><Icon name="layers" />Six-Block<em>{d.evo6?.collected || 0}/6</em></button>
+        <button className="bk-btn bk-qa" onClick={() => onShortcut('need')}><Icon name="addcircle" />Add need</button></div>}
+    </div>
+    {actions && <div className="bk-ws-actions">{actions}</div>}
+    {!I.rec.linked && <div className="bk-note">This appointment isn't linked to a family record. Nothing can be saved to a family until management links it.</div>}
+    <div className="bk-tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+
+    {tab === 'review' && <div className="bk-ws-2">
+      <div className="bk-ws-main">
+        <Results I={I} />
+        {!ro && <section className="bk-card"><h2>Outcome</h2>
+          <UpdateBlock d={d} onSaved={() => {}} setMode={onShortcut} startOutcome={startOutcome} compact />
+          <p className="faint">“Save outcome” records the outcome on the appointment only. The review below is saved with Save review.</p></section>}
+        <section className="bk-card"><h2>Review</h2>
+          <Area label="What you discussed" value={v.arrangements_reviewed} onChange={x => s('arrangements_reviewed', x)} rows={3} />
+          <div className="bk-grid g2">
+            <Pick label="Family's decision" value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} />
+            <Line label="Reason for waiting" value={v.reason_waiting} onChange={x => s('reason_waiting', x)} ph="e.g. wants pricing first" /></div>
+        </section>
+        <section className="bk-card"><h2>Next action</h2>
+          <div className="bk-grid g3">
+            <Pick label="What happens next" value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} />
+            <Line label="Follow-up date" type="date" min={today()} value={v.next_on} onChange={x => s('next_on', x)} />
+            <div className="bk-field"><label>Owner</label><div className="bk-static">{d.assigned || 'Unassigned'}</div></div></div>
+          {v.next_on && <Line label="What the follow-up is for" value={v.next_detail} onChange={x => s('next_detail', x)} ph="e.g. opening & closing pricing" />}
+          {v.next_on && <p className="faint">Saving puts a follow-up on {d.assigned || "the advisor"}'s list for that date (time not specified). It doesn't message the family.</p>}
+        </section>
+        <details className="bk-card bk-sec"><summary>People and topics{v.attendees || v.about_person || v.topics?.length ? ' ✓' : ''}</summary>
+          <div className="bk-grid g2">
+            <Line label="Who attended / gave information" value={v.attendees} onChange={x => s('attendees', x)} />
+            <Line label="Whose arrangements" value={v.about_person} onChange={x => s('about_person', x)} ph="e.g. Belinda (her own plans)" /></div>
+          <Chips label="Topics discussed" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
+          <div className="bk-field"><label>When did this conversation happen? (if not just now)</label><input type="datetime-local" value={I.occurred} onChange={e => I.setOccurred(e.target.value)} /></div></details>
+        <details className="bk-card bk-sec"><summary>What they have and need</summary><CoverageTable apptId={id} ro={ro} onAddNeed={() => onShortcut('need')} />
+          <div className="bk-grid g2">
+            <Area label="Coverage confirmed (seen or verified)" value={v.coverage_confirmed} onChange={x => s('coverage_confirmed', x)} rows={2} />
+            <Area label="Still unknown / not confirmed" value={v.unresolved_questions} onChange={x => s('unresolved_questions', x)} rows={2} hint="Not seeing it in BookIT doesn't mean they don't have it." /></div>
+          <Area label="Needs discussed" value={v.needs_discussed} onChange={x => s('needs_discussed', x)} rows={2} /></details>
+        <details className="bk-card bk-sec"><summary>Questions, concerns and promises</summary>
+          <div className="bk-grid g2">
+            <Area label="Their questions" value={v.questions} onChange={x => s('questions', x)} rows={2} />
+            <Area label="Concerns and preferences" value={v.concerns} onChange={x => s('concerns', x)} rows={2} /></div>
+          <Area label="Options explained" value={v.recommendations} onChange={x => s('recommendations', x)} rows={2} />
+          <Area label="What you promised them" value={v.promised} onChange={x => s('promised', x)} rows={2} />
+          <Area label="Facts the family confirmed (OK for the official summary)" value={v.customer_facts} onChange={x => s('customer_facts', x)} rows={2} /></details>
+        <details className="bk-card bk-sec"><summary>Paperwork and delivery</summary><PaperworkCard leadId={d.lead_id} apptId={id} ro={ro} /></details>
+        <details className="bk-card bk-sec bk-staff"><summary>Staff-only notes</summary>
+          <Area label="Internal notes — never used for family messages" value={v.internal_notes} onChange={x => s('internal_notes', x)} rows={2} /></details>
+        <section className="bk-card"><h2>Status</h2><Statuses rec={I.rec} /></section>
+      </div>
+      <aside className="bk-ws-side">
+        <section className="bk-card"><h2>Conversation &amp; history</h2><Timeline leadId={d.lead_id} limit={12} compact /></section>
+      </aside>
+    </div>}
+    {tab === 'family' && <section className="bk-card"><dl className="bk-kv">
+      <dt>Family</dt><dd>{a.family}</dd>{me.me.manager && <><dt>Phone</dt><dd>{a.phone || '—'}</dd><dt>Email</dt><dd>{a.email || '—'}</dd></>}
+      {a.home_address && <><dt>Home address</dt><dd>{a.home_address}</dd></>}
+      <dt>Came from</dt><dd>{label(d.attribution?.acquisition_source)}</dd><dt>Family's advisor</dt><dd>{d.case_owner || d.assigned || '—'}</dd></dl></section>}
+    {tab === 'documents' && <PaperworkCard leadId={d.lead_id} apptId={id} ro={ro} />}
+    {tab === 'history' && <section className="bk-card"><h2>History<small>newest first · Central time</small></h2><Timeline leadId={d.lead_id} limit={40} /></section>}
+  </div>
+}
+
+// ── Follow-up queue: compact rows (cards on a phone) ─────────────────────
+function fuBits(f, c, t) {
+  const L = c?.latest || {}
+  const reason = (f.why || '').split('\n')[0].replace(/^Needs a person:?\s*/i, '').trim()
+  let next = L.next_action || nextAction(f)
+  if (next && reason && next.trim().toLowerCase() === reason.toLowerCase()) next = 'Decide the next step'
+  const contact = L.contact_person ? L.contact_person + (L.relationship ? ' · ' + L.relationship : '') : null
+  const flags = []
+  if (f.new_reply) flags.push(['New reply', 'err'])
+  if (isOverdue(f, t)) flags.push(['Overdue', 'gold'])
+  else if (f.follow_up_on === t) flags.push(['Due today', 'gold'])
+  if (c?.delivery_issue) flags.push(['Delivery issue', 'err'])
+  if (c?.draft) flags.push(['Draft', ''])
+  const due = f.follow_up_on ? fmtDate(f.follow_up_on, { month: 'short', day: 'numeric' }) + ' · ' + (L.agreed_time || 'Time not specified') : 'No date'
+  return { reason, next, contact, flags, due }
+}
+
+function FuList({ rows, cards, t, showWho, onOpen, active }) {
+  return <>
+    <table className="bk-fut"><thead><tr><th>Family / contact</th><th>Reason</th><th>Latest message</th><th>Next action</th><th>Due (CT)</th>
+      {showWho && <th>Advisor</th>}<th>Last interaction</th><th>Updated</th><th /></tr></thead>
+      <tbody>{rows.map(f => { const c = cards?.[f.id]; const b = fuBits(f, c, t)
+        return <tr key={f.id} className={active === f.id ? 'on' : ''}>
+          <td><b>{f.family}</b><div className="sub">{b.contact || 'Contact not recorded'}</div>{b.flags.length > 0 && <div className="fl">{b.flags.map(([l, k]) => <span key={l} className={'bk-pill ' + k}>{l}</span>)}</div>}</td>
+          <td>{b.reason || '—'}</td>
+          <td className="msg">{f.said ? '“' + f.said.slice(0, 80) + (f.said.length > 80 ? '…' : '') + '”' : <span className="faint">none</span>}</td>
+          <td>{b.next}</td><td className="nw">{b.due}</td>{showWho && <td>{f.assigned || 'Unassigned'}</td>}
+          <td className="nw">{c?.last_at ? <><When iso={c.last_at} /><div className="sub">{ago(c.last_at)}</div></> : <span className="faint">none</span>}</td>
+          <td className="nw">{c?.updated_at ? <><When iso={c.updated_at} /><div className="sub">by {c.updated_by || 'not recorded'}</div></> : <span className="faint">not updated</span>}</td>
+          <td><button className="bk-btn sm pri" onClick={e => onOpen(f.id, e.currentTarget)} aria-label={'Open follow-up for ' + f.family}>Open</button></td></tr> })}</tbody></table>
+    <div className="bk-fucards">{rows.map(f => { const c = cards?.[f.id]; const b = fuBits(f, c, t)
+      return <button key={f.id} className={'bk-fucard' + (active === f.id ? ' on' : '')} onClick={e => onOpen(f.id, e.currentTarget)}>
+        <div className="top"><b>{f.family}</b>{b.flags.map(([l, k]) => <span key={l} className={'bk-pill ' + k}>{l}</span>)}</div>
+        <div className="sub">{b.contact || 'Contact not recorded'}{showWho ? ' · ' + (f.assigned || 'Unassigned') : ''}</div>
+        <div><b>Why:</b> {b.reason || '—'}</div>
+        {f.said && <div className="msg">“{f.said.slice(0, 90)}{f.said.length > 90 ? '…' : ''}”</div>}
+        <div><b>Next:</b> {b.next} · {b.due}</div>
+        <div className="sub">{c?.updated_at ? <>Updated <When iso={c.updated_at} /> by {c.updated_by || 'not recorded'}</> : 'Not updated yet'}</div></button> })}</div></>
+}
+
+// ── Follow-up workspace: What happened? → What happens next? → Save update
+const NEXT_NEEDS = {
+  'Follow up on agreed date': 'date', 'Book/reschedule appointment': 'book', 'Close task with reason': 'close',
+  'Queue planning guide/document delivery': 'guide', 'Escalate for staff action': 'escalate',
+}
 function FollowUpWorkspace({ id, onClose }) {
   const { me, refresh } = useBk()
   const [w] = useData(R + '/work')
@@ -2442,6 +2521,7 @@ function FollowUpWorkspace({ id, onClose }) {
   const I = useInteraction('follow_up', id)
   const [booking, setBooking] = useState(false)
   const [family, setFamily] = useState(false)
+  const [side, setSide] = useState(false)
   const f = w?.follow_ups.find(x => x.id === id)
   useEffect(() => {                                              // opening it reads its new-reply alerts
     if (me.me.view_only) return
@@ -2455,70 +2535,78 @@ function FollowUpWorkspace({ id, onClose }) {
   const v = I.v, s = I.set, ro = me.me.view_only
   const c = cards?.[id] || {}
   const last = I.rec.history[0]
-  const why = (f.why || '').split('\n')[0].replace(/^Needs a person:?\s*/i, '')
+  const b = fuBits(f, c, today())
+  const contact = v.contact_person || last?.data.contact_person
+  const rel = v.contact_relationship || last?.data.contact_relationship
+  const need = NEXT_NEEDS[v.next_action]
   const save = async submit => { const r = await I.save(submit); if (r) refresh(); return r }
-  return <Panel wide title={f.family} sub={(v.contact_person || last?.data.contact_person) ? 'Speaking with ' + (v.contact_person || last.data.contact_person) + ((v.contact_relationship || last?.data.contact_relationship) ? ' · ' + (v.contact_relationship || last.data.contact_relationship) : '') : 'Follow-up'} onClose={close}
+  return <Panel wide title={f.family} sub={(contact ? 'Speaking with ' + contact + (rel ? ' · ' + rel : '') + ' · ' : '') + (f.assigned || 'Unassigned') + ' · ' + (f.open ? 'Open' : 'Completed') + ' · Due ' + b.due} onClose={close}
     foot={!ro && <>
-      <span className="bk-foot-note"><Icon name="spark" />Advisors record details. The system handles customer messaging.</span>
-      <SaveStatus state={I.state} rec={I.rec} />
-      <button className="bk-btn" disabled={I.state === 'saving'} onClick={() => save(false)}>Save draft</button>
-      <button className="bk-btn pri" disabled={I.state === 'saving'} onClick={() => save(true)}><Icon name="check" />{I.state === 'saving' ? 'Saving…' : 'Save update & submit to system'}</button></>}>
-    <div className="bk-ws-head"><div className="bk-ws-ctx">{f.assigned ? 'Advisor: ' + f.assigned : 'Unassigned'}{f.follow_up_on ? <><span className="sep">|</span>Due {fmtDate(f.follow_up_on)}</> : null}<span className="sep">|</span>{f.open ? 'Open' : 'Completed'}</div>
-      <div className="bk-qabar">{f.lead_id && <button className="bk-btn" onClick={() => setFamily(true)}><Icon name="open" />Open family</button>}
-        {!ro && f.lead_id && <button className="bk-btn pri" onClick={() => setBooking(true)}><Icon name="calendar" />Book appointment</button>}</div></div>
+      {I.dirty.current && <span className="bk-unsaved">● Unsaved</span>}
+      <button className="bk-link" disabled={I.state === 'saving'} onClick={() => save(false)}>Save draft</button>
+      <button className="bk-btn pri" disabled={I.state === 'saving'} onClick={() => save(true)}>{I.state === 'saving' ? 'Saving…' : 'Save update'}</button></>}>
+    <div className="bk-ws-head">
+      <p className="bk-why"><b>Why:</b> {b.reason || '—'}{f.said ? <> · <b>They said:</b> “{f.said}”</> : null}{last ? <> · <span className="faint">Last update <When iso={last.submitted_at} /> by {last.submitted_by}</span></> : null}</p>
+      <div className="bk-qabar">{f.lead_id && <button className="bk-btn sm" onClick={() => setFamily(true)}><Icon name="open" />Open family</button>}
+        {!ro && f.lead_id && <button className="bk-btn sm" onClick={() => setBooking(true)}><Icon name="calendar" />Book appointment</button>}
+        <button className="bk-btn sm bk-only-phone" onClick={() => setSide(x => !x)}>{side ? 'Hide' : 'Show'} conversation</button></div></div>
     {!I.rec.linked && <div className="bk-note">This follow-up isn't linked to a family record. Nothing can be saved until management links it.</div>}
-    {c.delivery_issue && <div className="bk-note warn"><b>Delivery issue:</b> {c.delivery_issue} The follow-up itself stays open.</div>}
-    <section className="bk-card"><h2>Why this follow-up exists</h2>
-      <dl className="bk-kv"><dt>Reason</dt><dd>{why || '—'}</dd><dt>Customer said</dt><dd>{f.said ? '“' + f.said + '”' : '—'}</dd>
-        <dt>Next step</dt><dd>{last?.data.next_action || nextAction(f)}</dd>
-        {last && <><dt>Last update</dt><dd>{fmtStamp(last.submitted_at)} · {last.created_by} · {[last.data.contact_result, last.data.decision].filter(Boolean).join(' · ')}</dd></>}</dl></section>
-    <div className="bk-ws-grid">
-      <section className="bk-card"><h2>Record this interaction</h2>
-        <div className="bk-grid g3">
-          <Pick label="Contact result" req value={v.contact_result} onChange={x => s('contact_result', x)} opts={opts.contact_results} />
-          <Pick label="Family response" req value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} />
-          <Pick label="Next action" req value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} /></div>
-        <Chips label="Topics discussed (select all that apply)" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
-        {v.contact_result === 'Wrong number' && <Line label="What's wrong with the number / correct contact (required)" value={v.contact_correction} onChange={x => s('contact_correction', x)} />}
-        {v.next_action === 'Close task with reason' && <Line label="Why it's closed (required)" value={v.close_reason} onChange={x => s('close_reason', x)} />}
-        {v.next_action === 'Book/reschedule appointment' && <p className="bk-note">Use <b>Book appointment</b> above. It checks the calendar before booking.</p>}
-        {v.next_action === 'Queue planning guide/document delivery' && <p className="bk-note">Request the mailing from <b>Open family → Paperwork</b>; it's tracked until management confirms it went out.</p>}
-        <Area label="What happened? What did they say?" value={v.what_said} onChange={x => s('what_said', x)} rows={3} />
-        <Area label="Questions and concerns" value={v.questions} onChange={x => s('questions', x)} />
-        <div className="bk-grid g2">
-          <Area label="Reason for waiting or declining" value={v.reason_waiting} onChange={x => s('reason_waiting', x)} rows={2} />
-          <Area label="Information explained or promised" value={v.promised} onChange={x => s('promised', x)} rows={2} /></div>
-        <Area label="Agreed next steps" value={v.agreed_steps} onChange={x => s('agreed_steps', x)} rows={2} />
-        <Area label="Anything the choices didn't capture" value={v.other} onChange={x => s('other', x)} rows={2} />
-        <Area label="Internal notes (staff only — never given to the system for messages)" value={v.internal_notes} onChange={x => s('internal_notes', x)} rows={2} />
-      </section>
-      <section className="bk-card"><h2>Information for system follow-up</h2>
-        <Line label="Information to clarify" value={v.info_to_clarify} onChange={x => s('info_to_clarify', x)} ph="e.g. Purpose of the family file review" />
-        <div className="bk-grid g2">
-          <Line label="Preferred contact" value={v.contact_person} onChange={x => s('contact_person', x)} ph="Name" />
-          <Line label="Relationship" value={v.contact_relationship} onChange={x => s('contact_relationship', x)} ph="e.g. Daughter" />
-          <Pick label="Channel" value={v.channel} onChange={x => s('channel', x)} opts={opts.channels} />
-          <Line label="Agreed follow-up date" type="date" min={today()} value={v.agreed_on} onChange={x => s('agreed_on', x)} />
-          <Line label="Agreed time" value={v.agreed_time} onChange={x => s('agreed_time', x)} ph="e.g. after 3 PM" />
-          <label className="bk-check"><input type="checkbox" checked={!!v.later_not_agreed} onChange={e => s('later_not_agreed', e.target.checked)} /> No date agreed</label></div>
-        <label className="bk-check"><input type="checkbox" checked={!!v.more_info_needed} onChange={e => s('more_info_needed', e.target.checked)} /> More information needed before response</label>
-        {v.more_info_needed && <Area label="What's missing or uncertain" value={v.clarification} onChange={x => s('clarification', x)} rows={2} />}
-        <div className="bk-sysbox"><SysState r={last} /><small>The system handles messages using saved facts and program rules. Submitting doesn't guarantee a message: consent, message hours, Do Not Contact and duplicates are checked first.</small></div>
-        {I.rec.history.length > 0 && <div style={{ marginTop: 10 }}><h3>Earlier updates</h3>{I.rec.history.slice(0, 5).map(h => <div key={h.id} className="bk-act">
-          <b>{fmtStamp(h.submitted_at)} · {h.created_by}</b><div>{[h.data.contact_result, h.data.decision, h.data.next_action].filter(Boolean).join(' · ')}</div>
-          {h.data.what_said && <div className="faint">{h.data.what_said}</div>}<small className="faint">{h.system_label} · {h.official_label}</small></div>)}</div>}
-      </section>
+    {c.delivery_issue && <div className="bk-note warn"><b>Delivery issue:</b> {c.delivery_issue} The follow-up stays open.</div>}
+    <div className="bk-ws-2">
+      <div className="bk-ws-main">
+        <Results I={I} />
+        <section className="bk-card"><h2><span className="step">1</span>What happened?</h2>
+          <div className="bk-grid g2">
+            <Pick label="Contact result" req value={v.contact_result} onChange={x => s('contact_result', x)} opts={opts.contact_results} />
+            <Pick label="Family's response" req value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} /></div>
+          <Area label="What did they say?" value={v.what_said} onChange={x => s('what_said', x)} rows={3} ph="Their words and questions, as close as you can." />
+          {v.contact_result === 'Wrong number' && <div className="bk-note">The number is marked unusable for texts when you save. <Line label="Correct number or contact, if you know it (optional)" value={v.contact_correction} onChange={x => s('contact_correction', x)} /></div>}
+          {v.decision === 'No further contact requested' && <div className="bk-note warn">Saving applies Do Not Contact right away: no more texts, emails or automated follow-ups to this family. To turn down just one item, choose “Declined this item” instead.
+            <Line label="Anything about the request (optional)" value={v.nfc_reason} onChange={x => s('nfc_reason', x)} /></div>}
+          <div className="bk-field"><label>When did this happen? (leave empty if just now)</label><input type="datetime-local" value={I.occurred} onChange={e => I.setOccurred(e.target.value)} /></div>
+        </section>
+        <section className="bk-card"><h2><span className="step">2</span>What happens next?</h2>
+          <Pick label="Next action" req value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} />
+          {(need === 'date' || v.decision === 'Requested later contact') && <div className="bk-grid g3">
+            <Line label="Agreed date" type="date" min={today()} value={v.agreed_on} onChange={x => s('agreed_on', x)} />
+            <Line label="Agreed time (if any)" value={v.agreed_time} onChange={x => s('agreed_time', x)} ph="e.g. after 3 PM" />
+            <label className="bk-check"><input type="checkbox" checked={!!v.later_not_agreed} onChange={e => s('later_not_agreed', e.target.checked)} /> No date agreed</label></div>}
+          {need === 'book' && <p className="bk-note">Use <button className="bk-btn sm" onClick={() => setBooking(true)}>Book appointment</button>. It checks the calendar before booking.</p>}
+          {need === 'close' && <Line label="Why it's closed (required)" value={v.close_reason} onChange={x => s('close_reason', x)} />}
+          {need === 'guide' && <div className="bk-grid g2">
+            <Pick label="How" value={v.guide_method} onChange={x => s('guide_method', x)} opts={['mail', 'email', 'in_person']} />
+            <Line label="Recipient" value={v.guide_recipient} onChange={x => s('guide_recipient', x)} />
+            {v.guide_method === 'mail' && <Line label="Verified mailing address (street, city, state, ZIP)" value={v.guide_address} onChange={x => s('guide_address', x)} />}
+            {v.guide_method === 'email' && <Line label="Email (if different from the one on file)" value={v.guide_email} onChange={x => s('guide_email', x)} />}</div>}
+          {v.next_action && v.next_action.startsWith('System') && <Line label="What should the system clarify or provide?" value={v.info_to_clarify} onChange={x => s('info_to_clarify', x)} />}
+          <label className="bk-check"><input type="checkbox" checked={!!v.more_info_needed} onChange={e => s('more_info_needed', e.target.checked)} /> Something's missing before anyone can answer</label>
+          {v.more_info_needed && <Area label="What's missing or uncertain" value={v.clarification} onChange={x => s('clarification', x)} rows={2} />}
+          <p className="faint">The system — not you — writes and sends any message, after checking consent, message hours and Do Not Contact.</p>
+        </section>
+        <details className="bk-card bk-sec"><summary>More details (optional)</summary>
+          <Chips label="Topics" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
+          <div className="bk-grid g2">
+            <Line label="Who you spoke with" value={v.contact_person} onChange={x => s('contact_person', x)} />
+            <Line label="Relationship" value={v.contact_relationship} onChange={x => s('contact_relationship', x)} ph="e.g. daughter" />
+            <Pick label="Preferred channel" value={v.channel} onChange={x => s('channel', x)} opts={opts.channels} /></div>
+          <Area label="Questions and concerns" value={v.questions} onChange={x => s('questions', x)} rows={2} />
+          <div className="bk-grid g2">
+            <Area label="Reason for waiting or declining" value={v.reason_waiting} onChange={x => s('reason_waiting', x)} rows={2} />
+            <Area label="What you explained or promised" value={v.promised} onChange={x => s('promised', x)} rows={2} /></div>
+          <Area label="Agreed next steps" value={v.agreed_steps} onChange={x => s('agreed_steps', x)} rows={2} />
+          <Area label="Anything else" value={v.other} onChange={x => s('other', x)} rows={2} /></details>
+        <details className="bk-card bk-sec bk-staff"><summary>Staff-only notes</summary>
+          <Area label="Internal notes — never used for family messages" value={v.internal_notes} onChange={x => s('internal_notes', x)} rows={2} /></details>
+        <section className="bk-card"><h2>Status</h2><Statuses rec={I.rec} />
+          {I.rec.history.length > 0 && <details className="bk-earlier"><summary>Earlier updates ({I.rec.history.length})</summary>{I.rec.history.map(h => <div key={h.id} className="bk-act">
+            <b><When iso={h.submitted_at} /> · {h.submitted_by || h.created_by}{h.supersedes_id ? ' · correction' : ''}</b>
+            <div>{[h.data.contact_result, h.data.decision, h.data.next_action].filter(Boolean).join(' · ')}</div>
+            {h.occurred_at && <small className="faint">Conversation happened <When iso={h.occurred_at} /></small>}
+            <small className="faint">{h.system_label}{h.system_detail ? ' · ' + h.system_detail : ''}</small></div>)}</details>}</section>
+      </div>
+      <aside className={'bk-ws-side' + (side ? ' open' : '')}><section className="bk-card"><h2>Conversation &amp; activity</h2><Timeline leadId={f.lead_id} limit={12} compact /></section></aside>
     </div>
-    <section className="bk-card"><h2>Conversation<small>read-only</small></h2><FuConversation leadId={f.lead_id} /></section>
     {booking && <NewAppointment leadId={f.lead_id} onClose={() => { setBooking(false); refresh() }} />}
     {family && <FamilyPanel id={f.lead_id} onClose={() => setFamily(false)} />}
   </Panel>
-}
-
-function FuConversation({ leadId }) {
-  const [d] = useData(leadId ? R + '/families/' + encodeURIComponent(leadId) : null, [leadId])
-  if (!leadId) return <Empty>No family record linked.</Empty>
-  if (!d) return <Skeleton rows={3} />
-  return d.conversation.length === 0 ? <Empty>No messages yet.</Empty> : <div>{d.conversation.slice(0, 30).map((m, i) => (
-    <div key={i} className={'bk-msg ' + m.dir}>{m.body}<small>{m.channel} · {fmtStamp(m.at)}{m.delivery ? ' · ' + m.delivery : ''}</small></div>))}</div>
 }
