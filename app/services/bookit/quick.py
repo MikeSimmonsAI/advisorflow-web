@@ -7,7 +7,7 @@ here messages a family."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -86,7 +86,8 @@ def notes(db: Session, lead_id: str, limit: int = 10) -> List[Dict[str, Any]]:
             .order_by(LeadNote.created_at.desc()).limit(limit).all()]
 
 
-def schedule_follow_up(db: Session, prog, w: Who, appointment_id: str, on: str, action: str) -> Dict[str, Any]:
+def schedule_follow_up(db: Session, prog, w: Who, appointment_id: str, on: str, action: str,
+                       assign_to: Optional[str] = None) -> Dict[str, Any]:
     """Put the family on the follow-up list for the appointment's advisor, due
     `on` (a Central date). It is a needs-a-person follow-up: it shows in the
     queue and never messages the family by itself."""
@@ -134,11 +135,60 @@ def schedule_follow_up(db: Session, prog, w: Who, appointment_id: str, on: str, 
                 staff_json="{}")
         db.add(rec)
     snap = json.loads(rec.staff_json or "{}")
-    if owner and not snap.get("assigned"):
-        snap["assigned"], rec.assigned_to = owner, owner
+    who = assign_to or owner
+    if who and (not snap.get("assigned") or (assign_to and snap.get("assigned") != assign_to)):
+        _may_assign(db, prog, w, who, owner)
+        snap["assigned"], rec.assigned_to = who, who
+        if assign_to and assign_to != owner:
+            from app.services.bookit.core import sheet_edit
+            sheet_edit(db, prog.organization_id, w, "Follow-Ups", rid, "assigned", who)   # same road as a handoff
     snap["source_appointment"] = appointment_id
     rec.staff_json = json.dumps(snap)
     audit(db, prog.organization_id, w, "appointment", appointment_id, "update", "follow_up", str(before),
           "%s: %s" % (on, action[:200]))
+    if rec.assigned_to and rec.assigned_to != (w.name or ""):
+        from app.services.bookit.core import notify
+        notify(db, prog.organization_id, rec.assigned_to, "follow_up_assigned", "Follow-up assigned to you",
+               body="Due %s: %s" % (on, action[:200]), ref_type="follow_up", ref_id=rid)
     db.commit()
     return {"ok": True, "follow_up_id": rid, "due": on, "assigned": rec.assigned_to}
+
+
+def _may_assign(db: Session, prog, w: Who, who: str, owner: Optional[str]) -> None:
+    """Management may give a follow-up to anyone on the team; an advisor only
+    to themselves or to the appointment's advisor."""
+    from app.services.bookit.core import team_names
+    if w.manager:
+        if who not in team_names(db, prog.organization_id) and who != w.name:
+            raise BookitError("Assigned advisor: pick someone on the team.")
+        return
+    if who not in (w.name, owner):
+        raise BookitError("Only management can assign a follow-up to someone else.", 403)
+
+
+def assign_follow_up(db: Session, prog, w: Who, row_id: str, who: Optional[str]) -> str:
+    """Point an existing open follow-up at `who` (same permission rule). Returns a plain line."""
+    import json
+    from app.models.program_models import HandoffSheetRow as R
+    from app.services.bookit.core import notify
+    if not who:
+        return ""
+    rec = db.query(R).filter(R.organization_id == prog.organization_id, R.row_id == row_id).first()
+    current = (rec.assigned_to if rec else None)
+    if current == who:
+        return "It's assigned to %s." % who
+    try:
+        _may_assign(db, prog, w, who, current)
+    except BookitError as e:
+        return "It stays with %s: %s" % (current or "its advisor", e)
+    if rec is None:
+        rec = R(organization_id=prog.organization_id, row_id=row_id, tab="Follow-Ups", staff_json="{}")
+        db.add(rec)
+    snap = json.loads(rec.staff_json or "{}")
+    snap["assigned"], rec.assigned_to = who, who
+    rec.staff_json = json.dumps(snap)
+    from app.services.bookit.core import sheet_edit
+    sheet_edit(db, prog.organization_id, w, "Follow-Ups", row_id, "assigned", who)   # same road as a handoff
+    audit(db, prog.organization_id, w, "follow_up", row_id, "reassign", "assigned", current, who)
+    notify(db, prog.organization_id, who, "follow_up_assigned", "Follow-up assigned to you", ref_type="follow_up", ref_id=row_id)
+    return "Now assigned to %s (was %s)." % (who, current or "unassigned")

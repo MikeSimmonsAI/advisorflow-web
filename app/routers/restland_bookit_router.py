@@ -891,6 +891,49 @@ def put_test_login(body: Body, request: Request, db: Session = Depends(get_db),
     return out
 
 
+# ── Quote & outcome per reviewed item (Dec 6 drawer) ────────────────────────
+
+@router.get("/appointments/{appt_id}/quotes")
+def appointment_quotes(appt_id: str, response: Response, db: Session = Depends(get_db),
+                       user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    from app.services.bookit import quotes
+    prog, w = _ctx(db, user)
+    return _run(db, quotes.for_appointment, db, prog, w, appt_id)
+
+
+@router.put("/appointments/{appt_id}/quotes/{item}")
+def save_quote(appt_id: str, item: str, body: Body, db: Session = Depends(get_db),
+               user: User = Depends(require_tenant_user)):
+    from app.services.bookit import quotes
+    prog, w = _ctx(db, user)
+    try:
+        return quotes.save(db, prog, w, appt_id, item, body.data)
+    except core.BookitError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status, detail={"message": str(e), "field": e.field}
+                            if e.field else str(e))
+
+
+@router.put("/appointments/{appt_id}/ownership/{item}")
+def save_ownership(appt_id: str, item: str, body: Body, db: Session = Depends(get_db),
+                   user: User = Depends(require_tenant_user)):
+    from app.services.bookit import quotes
+    prog, w = _ctx(db, user)
+    return _run(db, quotes.ownership, db, prog, w, appt_id, item, body.data.get("has"),
+                body.data.get("assessment_version"))
+
+
+@router.get("/families/{lead_id}/open-quotes")
+def family_open_quotes(lead_id: str, response: Response, db: Session = Depends(get_db),
+                       user: User = Depends(require_tenant_user)):
+    _nostore(response)
+    from app.services.bookit import quotes
+    prog, w = _ctx(db, user)
+    core.require_family(db, prog, w, lead_id)
+    return {"items": quotes.open_for_family(db, prog, lead_id)}
+
+
 # ── FSA Coach ───────────────────────────────────────────────────────────────
 
 @router.get("/coach")

@@ -26,9 +26,10 @@ MANAGEMENT = "*management*"
 
 
 class BookitError(Exception):
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, field: Optional[str] = None):
         super().__init__(message)
         self.status = status
+        self.field = field                               # the form field the message belongs beside
 
 
 def cfg(prog) -> Dict[str, Any]:
@@ -337,7 +338,7 @@ def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, v
     if have is not None and str(have) == str(value or ""):
         return False
     db.add(E(organization_id=org, row_id=row_id, tab=tab, key=key, value=value, by_user_id=w.user_id,
-             by_name=w.name, created_at=datetime.utcnow()))
+             by_name=w.name or w.user_name, created_at=datetime.utcnow()))
     return True
 
 
