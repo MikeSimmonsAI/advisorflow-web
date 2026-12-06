@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom'
 import { api } from '../../api/client'
 import { useBk } from './BookitApp'
+import { saveReviewFlow } from './saveFlow'
 import { AreaChart, Bars, Empty, Icon, Kpi, Network, Skeleton, fmtDate, fmtStamp, fmtTime, label, newKey, num, pct, usd } from './ui'
 
 const R = '/restland-bookit'
@@ -293,7 +294,7 @@ const apptMatch = st => a => (!st.kind || (a.visit || 'unknown') === st.kind) &&
   && (!st.q || [a.family, a.phone, a.email].some(x => (x || '').toLowerCase().includes(st.q.toLowerCase())))
 
 // ── Appointment worklist quick actions (owner-approved mockup, Dec 6) ──────
-// Record sale, Six-Block (live saved progress) and Add need right on the row,
+// Record sale, Family Circle (live saved progress) and Add need right on the row,
 // plus More. Every action opens on the same appointment and family by their
 // IDs (the server re-checks both) and comes back to the same place.
 let closeOtherMenu = null
@@ -402,7 +403,7 @@ export function QuickTable({ rows, onAct, onFamily, showWho }) {
             <button className="bk-btn bk-qa sale" disabled={!!why} title={why} onClick={e => onAct(a, 'sale', e.currentTarget)}
               aria-label={'Record sale for ' + a.family}><Icon name="tag" />Record sale{x?.sales ? <em>{x.sales}</em> : null}</button>
             <button className="bk-btn bk-qa six" disabled={!!why && !e6} title={why} onClick={e => onAct(a, 'evo6', e.currentTarget)}
-              aria-label={'Six-Block for ' + a.family + ', ' + (e6 ? e6.collected : 0) + ' of 6 saved'}><Icon name="layers" />Six-Block<em>{x ? (e6 ? e6.collected : 0) : '…'}/6</em></button>
+              aria-label={'Family Circle for ' + a.family + ', ' + (e6 ? e6.collected : 0) + ' of 6 contacts added'} title={(e6 ? e6.collected : 0) + ' of 6 contacts added'}><Icon name="layers" />Family Circle<em>{x ? (e6 ? e6.collected : 0) : '…'}/6</em></button>
             <button className="bk-btn bk-qa" disabled={!!why} title={why} onClick={e => onAct(a, 'need', e.currentTarget)}
               aria-label={'Add need for ' + a.family}><Icon name="addcircle" />Add need</button>
             <MoreMenu a={a} onPick={(k, el) => onAct(a, k, el)} />
@@ -691,7 +692,7 @@ function CancelAppointment({ id, a, onDone, onCancel }) {
 
 
 
-// Six-Block from the worklist: the network for THIS visit, or one button to
+// Family Circle from the worklist: the network for THIS visit, or one button to
 // start it (the server returns the same one if it already exists).
 function SixBlockHere({ d, id, onBack }) {
   const { me, say } = useBk()
@@ -705,11 +706,11 @@ function SixBlockHere({ d, id, onBack }) {
     setBusy(false)
     if (r) setBatch(r.id)
   }
-  return (<div className="bk-card"><h2>Six-Block<small>0/6 saved</small></h2>
-    <p>No Six-Block has been started for this visit yet.</p>
+  return (<div className="bk-card"><h2>Family Circle<small>0 of 6 contacts added</small></h2>
+    <p>No Family Circle has been started for this visit yet.</p>
     <p className="faint">Starting one adds the family's names here. Nobody is contacted because of it.</p>
     <div className="bk-actions"><button className="bk-btn" onClick={onBack}>Back</button>
-      {!me.me.view_only && <button className="bk-btn pri" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Start Six-Block'}</button>}</div></div>)
+      {!me.me.view_only && <button className="bk-btn pri" disabled={busy} onClick={start}>{busy ? 'Starting…' : 'Start Family Circle'}</button>}</div></div>)
 }
 
 function NoteForm({ d, id, setDirty, onDone, onCancel }) {
@@ -796,7 +797,7 @@ function UpdateBlock({ d, onSaved, setMode, startOutcome, compact, registerSave 
       return { ok: true }
     } catch (e) { return { ok: false, error: e.message || 'did not save' } }
   }
-  if (registerSave) registerSave({ dirty: JSON.stringify(v) !== base.current, save: saveOutcome, outcome: o })
+  if (registerSave) registerSave({ get dirty() { return JSON.stringify(v) !== base.current }, save: saveOutcome, outcome: o })
   const save = async () => {
     if (busy) return
     setBusy(true)
@@ -827,7 +828,7 @@ function UpdateBlock({ d, onSaved, setMode, startOutcome, compact, registerSave 
 
       {o === 'Showed' && <>
         {!compact && sec('Family Needs Assessment', <NeedsAssessment apptId={a.id} locked={false} />, false)}
-        {sec('Six Block referrals · ' + num(e6.collected || 0) + ' recorded', <>
+        {sec('Family Circle · ' + num(e6.collected || 0) + ' of 6 contacts added', <>
           <div className="bk-grid g2">
             <div className="bk-field gold"><label>Collection status</label>{sel('evo6_status', me.choices.evo6)}</div>
             {v.evo6_status && v.evo6_status !== 'complete' && <div className="bk-field gold"><label>Why not complete</label><input value={v.evo6_reason} onChange={e => set('evo6_reason', e.target.value)} placeholder="e.g. family will send names later" /></div>}
@@ -884,7 +885,7 @@ function CloseTicket({ d, onDone, onSale }) {
     evo6_status: dis.evo6_status || '', evo6_reason: dis.evo6_reason || '', follow_up_on: dis.follow_up_on || '', final_notes: dis.final_notes || '' })
   const [step, setStep] = useState(0)
   const attended = v.outcome === 'Showed'
-  const steps = attended ? ['Outcome', 'Needs', 'Sale', 'Paperwork', 'File Review 6 Block', 'Notes'] : ['Outcome', 'Notes']
+  const steps = attended ? ['Outcome', 'Needs', 'Sale', 'Paperwork', 'Family Circle', 'Notes'] : ['Outcome', 'Notes']
   const set = (k, x) => setV(o => ({ ...o, [k]: x }))
   const save = async (close, then) => {
     const r = await send(() => api.post(R + '/appointments/' + encodeURIComponent(d.appointment.id) + '/ticket',
@@ -913,7 +914,7 @@ function CloseTicket({ d, onDone, onSale }) {
           <div className="bk-field gold"><label>Permission to Access form</label>{sel('pta_status', me.choices.pta)}</div>
           <div className="bk-field gold"><label>Personal Planning Guide</label>{sel('ppg_status', me.choices.ppg)}</div>
           <p className="faint">Record what actually happened — attending doesn't complete the paperwork by itself.</p></>}
-        {cur === 'File Review 6 Block' && <>
+        {cur === 'Family Circle' && <>
           <div className="bk-field gold"><label>Family contacts collected</label>{sel('evo6_status', me.choices.evo6)}</div>
           {v.evo6_status && v.evo6_status !== 'complete' && <div className="bk-field gold"><label>Why not complete</label><input value={v.evo6_reason} onChange={e => set('evo6_reason', e.target.value)} placeholder="e.g. family will send names later" /></div>}
           <p className="faint">Six contacts is the goal, never a reason to invent one.</p></>}
@@ -923,7 +924,7 @@ function CloseTicket({ d, onDone, onSale }) {
         {step > 0 && <button className="bk-btn" onClick={() => setStep(step - 1)}>Back</button>}
         {step < steps.length - 1 && <button className="bk-btn" onClick={() => setStep(step + 1)}>Next</button>}
         <button className="bk-btn" onClick={() => save(false)}>Save draft</button>
-        {v.pta_status === 'completed' && <button className="bk-btn" onClick={() => save(false, 'evo6')}><Icon name="network" />Save &amp; open File Review 6 Block</button>}
+        {v.pta_status === 'completed' && <button className="bk-btn" onClick={() => save(false, 'evo6')}><Icon name="network" />Save &amp; open Family Circle</button>}
         <button className="bk-btn pri" onClick={() => save(true)}>Save &amp; close</button>
       </div>}
     </div>
@@ -1094,12 +1095,17 @@ const FU_PAGE = 10
 export function FollowUps() {
   const { me } = useBk()
   const [w] = useData(R + '/work')
-  const [st, set] = useStored('bk_fu', { view: 'priority', who: '', q: '', page: 0 })
+  const [st, set] = useStored('bk_fu', { view: 'priority', who: '', q: '', page: 0, urg: '', sort: '' })
   const [panel, setPanel] = useState(() => openParam())
   const [cards] = useData(R + '/follow-ups/cards')
   const back = useRef(null)
   const bar = (
     <Toolbar>{me.me.manager && <select value={st.who} onChange={e => set({ who: e.target.value, page: 0 })} aria-label="Advisor"><option value="">Every advisor</option>{(me.team || []).map(n => <option key={n}>{n}</option>)}</select>}
+      <select value={st.urg || ''} onChange={e => set({ urg: e.target.value, page: 0 })} aria-label="Filter by urgency">
+        <option value="">Any urgency</option><option value="high">Urgency: high</option><option value="normal">Urgency: normal</option>
+        <option value="low">Urgency: low</option><option value="none">Urgency: not set</option></select>
+      <select value={st.sort || ''} onChange={e => set({ sort: e.target.value, page: 0 })} aria-label="Sort">
+        <option value="">Sort: default order</option><option value="urgency">Sort: urgency, high first</option></select>
       <input className="bk-famsearch" placeholder="Search families" value={st.q} onChange={e => set({ q: e.target.value, page: 0 })} aria-label="Search follow-ups" /></Toolbar>)
   if (!w) return <>{bar}<div className="bk-card"><Skeleton rows={8} /></div></>
   const t = today()
@@ -1113,8 +1119,9 @@ export function FollowUps() {
     delivery: f => !!cards?.[f.id]?.delivery_issue,
   }
   const counts = Object.fromEntries(Object.entries(test).map(([k, fn]) => [k, base.filter(fn).length]))
-  let rows = base.filter(test[st.view] || test.priority)
-  rows = st.view === 'completed' ? rows.sort((x, y) => String((y.activity || {}).at || '').localeCompare(String((x.activity || {}).at || '')))
+  const urgOf = f => cards?.[f.id]?.urgency || null
+  let rows = base.filter(test[st.view] || test.priority).filter(f => !st.urg || (st.urg === 'none' ? !urgOf(f) : urgOf(f) === st.urg))
+  rows = st.sort === 'urgency' ? byUrgencyField(rows, urgOf) : st.view === 'completed' ? rows.sort((x, y) => String((y.activity || {}).at || '').localeCompare(String((x.activity || {}).at || '')))
     : st.view === 'upcoming' ? rows.sort((x, y) => String(x.follow_up_on).localeCompare(String(y.follow_up_on))) : byUrgency(rows, t)
   const pages = Math.max(1, Math.ceil(rows.length / FU_PAGE))
   const page = Math.min(st.page, pages - 1)
@@ -1122,7 +1129,7 @@ export function FollowUps() {
     <div>
       {bar}
       <div className="bk-sticky"><div className="bk-seg wrap">{FU_VIEWS.map(([k, l]) => <button key={k} className={st.view === k ? 'on' : ''} onClick={() => set({ view: k, page: 0 })}>{l}<span className="n">{num(counts[k])}</span></button>)}</div></div>
-      <section className="bk-card"><h2>Follow-up queue<small>{num(rows.length)} {rows.length === 1 ? 'follow-up' : 'follow-ups'}</small></h2>
+      <section className="bk-card bk-fuq"><h2>Follow-up queue<small>{num(rows.length)} {rows.length === 1 ? 'follow-up' : 'follow-ups'} · {st.sort === 'urgency' ? 'Sorted by urgency: High → Normal → Low → Not set, then earliest due' : 'Default order'}{st.urg ? ' · urgency ' + (st.urg === 'none' ? 'not set' : st.urg) : ''}</small></h2>
         {rows.length === 0 ? <p className="bk-line muted">No follow-ups match these filters.</p>
           : <FuList rows={rows.slice(page * FU_PAGE, page * FU_PAGE + FU_PAGE)} cards={cards} t={t} showWho={me.me.manager} active={panel}
             onOpen={(id, el) => { back.current = el; setPanel(id) }} />}
@@ -1134,10 +1141,10 @@ export function FollowUps() {
 }
 
 
-// ── File Review 6 Block ─────────────────────────────────────────────────────────────
+// ── Family Circle ─────────────────────────────────────────────────────────────
 
-// File Review 6 Block (owner, Nov 26 SS6). "View network" only opens an
-// existing network; "Start 6 Block" is the one action that creates one, shown
+// Family Circle (owner, Nov 26 SS6). "View network" only opens an
+// existing network; "Start Family Circle" is the one action that creates one, shown
 // only to a login that may write, for a completed review with no network yet.
 // The read-only preview never creates anything. Repeated clicks reuse the same
 // network (server: one per completed review, plus an idempotency key).
@@ -1162,7 +1169,7 @@ export function Evo6({ kind = 'evo6' }) {
   const T = d.totals
   return (
     <div>
-      {d.view_only && <p className="bk-note">Read-only preview: you can open existing networks. Starting a 6 Block is turned off here.</p>}
+      {d.view_only && <p className="bk-note">Read-only preview: you can open existing networks. Starting a Family Circle is turned off here.</p>}
       <div className="bk-metrics compact">
         <Kpi l="Completed reviews" v={num(T.reviews)} /><Kpi l="Family networks" v={num(T.networks)} />
         <Kpi l="Contacts collected" v={num(T.collected)} /><Kpi l="Eligible contacts" v={num(T.eligible)} s={num(T.booked) + ' booked'} />
@@ -1178,7 +1185,7 @@ export function Evo6({ kind = 'evo6' }) {
               <td data-l="Permission">{label(r.pta)}</td>
               <td data-l="Network">{r.network ? <>{label(r.network.status)}<div className="sub">{num(r.network.collected)} contacts · {num(r.network.eligible)} eligible · {num(r.network.booked)} booked</div></> : <span className="muted">Not started</span>}</td>
               <td className="act">{r.network ? <button className="bk-btn sm" onClick={() => setPick(r.network.id)}>View network</button>
-                : r.can_start ? <button className="bk-btn sm pri" disabled={busy === r.appointment_id} onClick={() => start(r.lead_id, r.appointment_id)}>{busy === r.appointment_id ? 'Starting…' : 'Start 6 Block'}</button>
+                : r.can_start ? <button className="bk-btn sm pri" disabled={busy === r.appointment_id} onClick={() => start(r.lead_id, r.appointment_id)}>{busy === r.appointment_id ? 'Starting…' : 'Start Family Circle'}</button>
                   : <span className="faint">{d.view_only ? 'Not started · preview' : 'Not started'}</span>}</td></tr>)}</tbody></table></div>}
       </section>
     </div>
@@ -1200,6 +1207,7 @@ function NetworkView({ id, onBack }) {
       <div className="bk-grid split">
         <div className="bk-card" style={{ background: 'linear-gradient(160deg,#FFFFFF,#F2FAF5)' }}>
           <h2>{b.origin_family || 'Family'}<small>{b.label} · {b.submitting_advisor}</small></h2>
+          <p className="bk-progress-line"><b>{num(p.collected || 0)} of 6 contacts added</b>{(p.collected || 0) > 6 ? ' (more than six kept)' : ''}</p>
           {listMode ? (
             <table className="bk-table"><thead><tr><th>Name</th><th>Relationship</th><th>Contact</th><th>Status</th><th>Campaign</th></tr></thead>
               <tbody>{b.contacts.map(c => <tr key={c.id} className="click" onClick={() => setEdit(c)}><td>{c.first_name} {c.last_name}</td><td>{c.relationship}</td>
@@ -1262,7 +1270,7 @@ function ContactPanel({ batch, c, onClose, onSaved, manager }) {
   )
 }
 
-// ── At-Need 6 Blocks ───────────────────────────────────────────────────────────────
+// ── Aftercare Circles ───────────────────────────────────────────────────────────────
 
 const ADD_FLOW = ['intake', 'review', 'contact', 'assist', 'resolved']
 
@@ -1278,10 +1286,10 @@ export function AddLeads() {
   return (
     <div className="bk-grid">
       <section className="bk-hero" style={{ background: 'linear-gradient(120deg,#FBF5E8,#FFFFFF)', borderColor: '#EFE3C6' }}>
-        <h2>At-Need 6 Block Center</h2><p>Compassionate, timely family assistance.</p>
+        <h2>Aftercare Circle Center</h2><p>Compassionate, timely family assistance.</p>
         <div className="chips">{[['intake', 'New'], ['review', 'Awaiting review'], ['contact', 'Contact attempted'], ['assist', 'In progress'], ['waiting_family', 'Waiting on family'], ['resolved', 'Resolved']].map(([s, l]) =>
           <span key={s} className="bk-chip"><b>{count(s)}</b> {l}</span>)}</div>
-        <div style={{ marginTop: 12 }}><button className="bk-btn pri" onClick={() => setIntake(true)}><Icon name="plus" />New At-Need 6 Block</button></div>
+        <div style={{ marginTop: 12 }}><button className="bk-btn pri" onClick={() => setIntake(true)}><Icon name="plus" />New Aftercare Circle</button></div>
       </section>
       <div className="bk-grid g2">{cases.filter(c => c.status !== 'resolved').map(c => (
         <div key={c.id} className="bk-card" style={{ cursor: 'pointer', borderColor: c.priority === 'urgent' ? '#E7D6AE' : undefined }} onClick={() => setOpen(c.id)}>
@@ -1291,7 +1299,7 @@ export function AddLeads() {
             {me.me.manager && <><dt>Advisor</dt><dd>{c.assigned_advisor || 'Not assigned'}</dd></>}</dl>
           <div className="bk-steps" style={{ marginTop: 10, marginBottom: 0 }}>{ADD_FLOW.map(s => <button key={s} className={c.status === s ? 'on' : ADD_FLOW.indexOf(s) < ADD_FLOW.indexOf(c.status) ? 'done' : ''} tabIndex="-1">{label(s)}</button>)}</div>
         </div>))}</div>
-      {cases.length === 0 && <div className="bk-card"><Empty>No At-Need 6 Blocks yet.</Empty></div>}
+      {cases.length === 0 && <div className="bk-card"><Empty>No Aftercare Circles yet.</Empty></div>}
       {intake && <AddIntake onClose={() => setIntake(false)} onSaved={() => { setIntake(false); refresh() }} />}
       {sel && <AddCasePanel c={sel} onClose={() => setOpen(null)} onSaved={() => refresh()} />}
     </div>
@@ -1304,9 +1312,9 @@ function AddIntake({ onClose, onSaved }) {
   const [v, setV] = useState({ deceased_name: '', date_of_passing: '', report_source: '', contact_name: '', contact_relationship: '', contact_phone: '',
     contact_email: '', preferred_channel: 'phone', preferred_time: '', immediate_needs: '', arrangement_status: '', priority: 'high', notes: '', assigned_advisor: '' })
   const F = (k, l, t = 'text') => <div className="bk-field"><label>{l}</label><input type={t} value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} /></div>
-  const save = async () => { if (await send(() => api.post(R + '/add-leads', { data: { ...v, idempotency_key: key, date_of_passing: v.date_of_passing || null } }), say, 'At-Need 6 Block created — the advisor is notified.')) onSaved() }
+  const save = async () => { if (await send(() => api.post(R + '/add-leads', { data: { ...v, idempotency_key: key, date_of_passing: v.date_of_passing || null } }), say, 'Aftercare Circle created — the advisor is notified.')) onSaved() }
   return (
-    <Panel title="New At-Need 6 Block" sub="Human-led. Nothing is sent to the family automatically." onClose={onClose} foot={<button className="bk-btn pri" onClick={save}>Create case</button>}>
+    <Panel title="New Aftercare Circle" sub="Human-led. Nothing is sent to the family automatically." onClose={onClose} foot={<button className="bk-btn pri" onClick={save}>Create case</button>}>
       <div className="bk-grid g2">{F('deceased_name', 'Name of the person who passed')}{F('date_of_passing', 'Date of passing (if known)', 'date')}
         {F('contact_name', 'Family contact')}{F('contact_relationship', 'Relationship')}{F('contact_phone', 'Phone', 'tel')}{F('contact_email', 'Email', 'email')}
         {F('preferred_time', 'Best time to reach them')}{F('report_source', 'How we learned')}</div>
@@ -1599,7 +1607,7 @@ function Handoff({ id, onDone, onCancel }) {
           {(d.candidates || []).map(c => <option key={c.advisor} value={c.advisor} disabled={!c.eligible}>{c.advisor} · {c.why}</option>)}</select></div>
         <div className="bk-field gold"><label>What moves?</label>
           <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'appointment'} onChange={() => setV({ ...v, scope: 'appointment' })} /> This appointment only. The family stays with {d.case_owner || 'their advisor'}.</span></label>
-          <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'case'} onChange={() => setV({ ...v, scope: 'case' })} /> The whole family: this visit, their open follow-ups, upcoming visits, Six Block names and opportunities.</span></label></div>
+          <label className="bk-line flat"><span><input type="radio" name="scope" checked={v.scope === 'case'} onChange={() => setV({ ...v, scope: 'case' })} /> The whole family: this visit, their open follow-ups, upcoming visits, Family Circle names and opportunities.</span></label></div>
         <div className="bk-field gold"><label>Reason (team only, never sent to the family)</label><input value={v.reason} onChange={e => setV({ ...v, reason: e.target.value })} /></div>
         {v.to && v.scope && <p className="faint">After this, {v.to} hosts the visit{v.scope === 'appointment' ? ' and ' + (d.case_owner || 'the current advisor') + ' keeps the family' : ' and owns the family'}. Both get a notice in BookIT. The family isn't messaged about the change yet.</p>}
       </>}
@@ -1771,8 +1779,8 @@ export function Performance({ person: fixed }) {
         <Kpi l="Appointments" v={num(m.assigned_appointments)} /><Kpi l="Attended" v={num(m.attended)} /><Kpi l="No-shows" v={num(m.no_shows)} />
         <Kpi l="Show rate" v={pct(m.show_rate)} s="Showed ÷ (Showed + No-Show)" /><Kpi l="Appointments with sales" v={num(m.appointments_with_sales)} />
         <Kpi l="Closing rate" v={pct(m.closing_rate)} /><Kpi l="Follow-ups worked" v={num(m.follow_ups_worked)} /><Kpi l="Follow-up conversion" v={pct(m.follow_up_conversion)} />
-        <Kpi l="Permission to Access done" v={num(m.pta_completed)} /><Kpi l="File Review 6 Blocks" v={num(m.evo6_submitted)} /><Kpi l="Contacts per review" v={m.average_contacts_per_review ?? 'N/A'} />
-        <Kpi l="At-Need 6 Blocks" v={num(m.add_leads_assigned)} /></div>
+        <Kpi l="Permission to Access done" v={num(m.pta_completed)} /><Kpi l="Family Circles" v={num(m.evo6_submitted)} /><Kpi l="Contacts per review" v={m.average_contacts_per_review ?? 'N/A'} />
+        <Kpi l="Aftercare Circles" v={num(m.add_leads_assigned)} /></div>
       <div className="bk-grid g2">
         <div className="bk-card"><h2>Daily activity</h2>{d.daily.length ? <Bars money={false} data={Object.fromEntries(d.daily.map(x => [fmtDate(x.date), x.follow_ups_worked + x.appointments]))} labels={{}} /> : <Empty>No activity in this range.</Empty>}</div>
         <div className="bk-card"><h2>Production by source</h2><Bars data={d.closed_value_by_source_cents} /></div>
@@ -1834,8 +1842,8 @@ export function Command() {
         <Kpi l="Show rate" v={pct(k.show_rate)} /><Kpi l="Appointments with sales" v={num(k.appointments_with_sales)} />
         <Kpi l="Closing rate" v={pct(k.closing_rate)} /><Kpi l="Open follow-ups" v={num(k.open_follow_ups)} onClick={() => go('follow-ups')} />
         <Kpi l="Overdue follow-ups" v={num(k.overdue_follow_ups)} tone={k.overdue_follow_ups ? '#B7791F' : null} onClick={() => go('follow-ups')} />
-        <Kpi l="File Review 6 Blocks" v={num(k.evo6_blocks)} onClick={() => go('evo6')} /><Kpi l="Family contacts" v={num(k.family_contacts)} />
-        <Kpi l="At-Need 6 Blocks open" v={num(k.add_leads)} onClick={() => go('add-leads')} /><Kpi l="Priority cases" v={num(k.priority_cases)} />
+        <Kpi l="Family Circles" v={num(k.evo6_blocks)} onClick={() => go('evo6')} /><Kpi l="Family contacts" v={num(k.family_contacts)} />
+        <Kpi l="Aftercare Circles open" v={num(k.add_leads)} onClick={() => go('add-leads')} /><Kpi l="Priority cases" v={num(k.priority_cases)} />
         <Kpi l="Unassigned work" v={num(k.unassigned_work)} tone={k.unassigned_work ? '#B94B4B' : null} />
       </div>
       {k.missing_sale_amounts > 0 && <div className="bk-chip warn"><b>{k.missing_sale_amounts}</b> sales marked “Sold” without amounts — kept out of the totals above until amounts are recorded.</div>}
@@ -1973,7 +1981,7 @@ export function Settings() {
     <p>{d.live_for_team ? 'Open to the team — each advisor sees only their own work.' : 'Owner preview — only your logins can open BookIT. Opening it to the team is your call.'}</p>
     <OpenToTeam live={d.live_for_team} /></div>
     <div className="bk-card"><h2>Campaign templates</h2>
-      <p>File Review 6 Block: <b>{d.campaigns?.evo6?.approved ? 'approved' : 'not approved yet'}</b> · At-Need 6 Block: <b>{d.campaigns?.add?.approved ? 'approved' : 'not approved yet'}</b></p>
+      <p>Family Circle: <b>{d.campaigns?.evo6?.approved ? 'approved' : 'not approved yet'}</b> · Aftercare Circle: <b>{d.campaigns?.add?.approved ? 'approved' : 'not approved yet'}</b></p>
       <p className="faint">No contact is enrolled until the matching template is approved. Nothing has been sent from BookIT.</p></div>
     <FamilyMessages /><PreviewAccess /><TestLogin /><CoachSettings /></div>)
 }
@@ -2328,8 +2336,9 @@ function ago(iso) {
 function When({ iso, short }) {
   if (!iso) return <span className="faint">Not recorded</span>
   const d = new Date(iso)
-  const txt = short ? d.toLocaleDateString('en-US', { timeZone: CT, month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : ctFull(iso)
-  return <time dateTime={iso} title={ctFull(iso, true)}>{txt}</time>
+  if (short) return <time dateTime={iso} title={ctFull(iso, true)} className="bk-when2"><span>{d.toLocaleDateString('en-US', { timeZone: CT, month: 'short', day: 'numeric', year: 'numeric' })}</span>
+    <span>{d.toLocaleTimeString('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}</span></time>
+  return <time dateTime={iso} title={ctFull(iso, true)}>{ctFull(iso)}</time>
 }
 
 function useInteraction(kind, target) {
@@ -2341,7 +2350,9 @@ function useInteraction(kind, target) {
   const [results, setResults] = useState(null)
   const [, bump] = useState(0)
   const dirty = useRef(false)
-  const key = useRef(newKey())
+  const skey = 'bk_submit_' + kind + '_' + target
+  const key = useRef(null)
+  if (key.current === null) { try { key.current = sessionStorage.getItem(skey) || newKey(); sessionStorage.setItem(skey, key.current) } catch { key.current = newKey() } }
   useEffect(() => { if (rec && v === null) setV({ ...(rec.draft?.data || {}) }) }, [rec])   // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k, x) => { setV(o => ({ ...o, [k]: x })); if (!dirty.current) bump(n => n + 1); dirty.current = true; setState('') }
   const reload = () => api.get(R + '/interactions/' + kind + '/' + encodeURIComponent(target)).then(setRec).catch(() => {})
@@ -2358,13 +2369,14 @@ function useInteraction(kind, target) {
       setResults([...prefix, ...(r.already ? ['This was already saved — nothing was done twice.'] : []), ...(r.results || []),
         ...(submit ? ['The form is now empty for the next entry. What you saved is listed under ' + (kind === 'follow_up' ? 'Earlier updates' : 'History') + '.']
           : ['Draft only: not submitted, nothing sent or scheduled.'])])
-      if (submit) { setV({}); setOccurred(''); key.current = newKey() }
+      if (submit) { setV({}); setOccurred(''); key.current = newKey(); try { sessionStorage.setItem(skey, key.current) } catch { /* private mode */ } }
       reload()
       say(submit ? 'Update saved.' : 'Draft saved.')
       return r
     } catch (e) {
       setState('failed')                                 // the form keeps what was typed; the same submit key is reused on retry
-      setResults([...prefix, (e.message || 'That did not save') + (/draft/i.test(e.message || '') ? ' Your entries are still here.' : ' Nothing was submitted; your entries are still here. Trying again is safe.')])
+      const what = kind === 'appointment_review' ? 'Review' : 'Update'
+      setResults([...prefix, what + ' not saved: ' + (e.message || 'it did not save.') + (/draft/i.test(e.message || '') ? ' Your entries are still here.' : ' The ' + what.toLowerCase() + ' was not submitted; your entries are still here. Trying again is safe' + (prefix.length ? ' and only sends the ' + what.toLowerCase() + '.' : '.'))])
       reload()
       return null
     }
@@ -2435,25 +2447,14 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
   const saveAll = async () => {
     if (busy) return
     setBusy(true)
-    const lines = []
     const oc = outcomeRef.current
-    let outcomeOk = true
-    if (oc && oc.dirty) {
-      const r = await oc.save()
-      outcomeOk = r.ok
-      setSec(x => ({ ...x, outcome: r.ok ? 'saved' : 'failed' }))
-      lines.push(r.ok ? 'Outcome saved' + (oc.outcome ? ' (' + oc.outcome + ')' : '') + '.' : 'Outcome not saved: ' + r.error + ' Nothing else was saved; your entries are still here.')
-    }
-    if (outcomeOk && reviewHas(I.v)) {
-      const r = await I.save(true, {}, lines)
-      setSec(x => ({ ...x, review: r ? 'saved' : 'failed' }))
-    } else if (outcomeOk && !lines.length) {
-      lines.push('Nothing to save yet.')
-      I.show(lines, 'saved')
-    } else {
-      I.show(lines, outcomeOk ? 'saved' : 'failed')
-    }
-    if (outcomeOk) refresh()
+    const r = await saveReviewFlow({
+      outcome: oc ? { dirty: oc.dirty, label: oc.outcome, save: oc.save } : null,
+      review: { has: reviewHas(I.v), submit: prefix => I.save(true, {}, prefix) },
+    })
+    setSec(x => ({ outcome: r.state.outcome || x.outcome, review: r.state.review || x.review }))
+    if (!r.reviewHandled) I.show(r.lines, r.ok ? 'saved' : 'failed')
+    if (r.state.outcome === 'saved') refresh()
     setBusy(false)
   }
   const anyDirty = I.dirty.current || outcomeRef.current?.dirty
@@ -2475,7 +2476,7 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
         {last && <><span className="sep">|</span><span className="faint">Last review <When iso={last.submitted_at} /> · {last.submitted_by}</span></>}</div>
       {!ro && <div className="bk-qabar">
         <button className="bk-btn bk-qa sale" onClick={() => onShortcut('sale')}><Icon name="tag" />Record sale{d.sales?.length ? <em>{d.sales.length}</em> : null}</button>
-        <button className="bk-btn bk-qa six" onClick={() => onShortcut('evo6')}><Icon name="layers" />Six-Block<em>{d.evo6?.collected || 0}/6</em></button>
+        <button className="bk-btn bk-qa six" onClick={() => onShortcut('evo6')} title={(d.evo6?.collected || 0) + ' of 6 contacts added'}><Icon name="layers" />Family Circle<em>{d.evo6?.collected || 0}/6</em></button>
         <button className="bk-btn bk-qa" onClick={() => onShortcut('need')}><Icon name="addcircle" />Add need</button></div>}
     </div>
     {actions && <div className="bk-ws-actions">{actions}</div>}
@@ -2660,8 +2661,8 @@ function FollowUpWorkspace({ id, onClose }) {
           {v.next_action && v.next_action.startsWith('System') && <Line label="What should the system clarify or provide?" value={v.info_to_clarify} onChange={x => s('info_to_clarify', x)} />}
           <label className="bk-check"><input type="checkbox" checked={!!v.more_info_needed} onChange={e => s('more_info_needed', e.target.checked)} /> Something's missing before anyone can answer</label>
           {v.more_info_needed && <><Area label="What's missing or uncertain" value={v.clarification} onChange={x => s('clarification', x)} rows={2} />{err('clarification')}</>}
-          <div className="bk-effect" aria-live="polite"><b>When you save:</b>{effectOf(v).map(([k, t], i) => <div key={i}><span className={'bk-pill ' + (k === 'now' ? 'err' : k === 'sched' || k === 'sys' ? 'info' : '')}>{EFFECT[k]}</span> {t}</div>)}
-            <small className="faint">The system — not you — writes and sends any message.</small></div>
+          <div className="bk-effect" aria-live="polite">{effectOf(v) ? <><b>When you save:</b>{effectOf(v).map(([k, t], i) => <div key={i}><span className={'bk-pill ' + (k === 'now' ? 'err' : k === 'sched' || k === 'sys' ? 'info' : '')}>{EFFECT[k]}</span> {t}</div>)}
+            <small className="faint">The system — not you — writes and sends any message.</small></> : <span>Choose a next action to see what saving will do.</span>}</div>
         </section>
         <details className="bk-card bk-sec"><summary>More details (optional)</summary>
           <Chips label="Topics" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
@@ -2717,6 +2718,7 @@ function fuProblems(v) {
 
 // Before saving: what this choice will actually do.
 function effectOf(v, assigned) {
+  if (!v.next_action) return null                       // nothing chosen: no badge, no implied action
   const out = []
   if (v.decision === 'No further contact requested') out.push(['now', 'Applies Do Not Contact immediately: no more texts, emails or automated follow-ups to this family.'])
   if (v.contact_result === 'Wrong number') out.push(['now', 'Marks the number on file as wrong right away (no more texts to it).'])
@@ -2729,7 +2731,6 @@ function effectOf(v, assigned) {
   else if (na === 'Queue planning guide/document delivery') out.push([v.guide_method === 'email' ? 'sys' : 'doc', v.guide_method === 'mail' ? 'Creates a mailing request (shows Mailed only when management confirms).' : v.guide_method === 'email' ? 'Asks the system to email the guide — only if this family has an email address.' : 'Records the guide as given in person.'])
   else if (na === 'Book/reschedule appointment') out.push(['doc', 'Saves documentation only. Book the visit with Book appointment.'])
   else if (na) out.push(['doc', 'Saves documentation only. No message.'])
-  if (!out.length) out.push(['doc', 'Pick what happens next to see what saving will do.'])
   return out
 }
 const EFFECT = { now: 'Immediate', sched: 'Scheduled', sys: 'System action', task: 'Task', doc: 'Documentation' }
@@ -2737,4 +2738,17 @@ const EFFECT = { now: 'Immediate', sched: 'Scheduled', sys: 'System action', tas
 function UrgTag({ u }) {
   if (!u) return <span className="bk-urgtag none">Urgency: not set</span>
   return <span className={'bk-urgtag ' + u}>{{ high: '▲ High', normal: '● Normal', low: '▼ Low' }[u]}</span>
+}
+
+// "Urgency: high first": High -> Normal -> Low -> Not set, then the earliest due
+// date (no date last), then the follow-up id so the order never shuffles.
+const URG_RANK = { high: 0, normal: 1, low: 2 }
+export function byUrgencyField(list, urgOf) {
+  return [...list].sort((x, y) => {
+    const a = URG_RANK[urgOf(x)] ?? 3, b = URG_RANK[urgOf(y)] ?? 3
+    if (a !== b) return a - b
+    const dx = x.follow_up_on || '9999-99-99', dy = y.follow_up_on || '9999-99-99'
+    if (dx !== dy) return dx < dy ? -1 : 1
+    return String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0
+  })
 }

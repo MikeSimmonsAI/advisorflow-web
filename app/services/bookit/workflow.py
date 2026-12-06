@@ -243,7 +243,7 @@ def disposition_dict(d: Optional[BookitDisposition]) -> Optional[Dict[str, Any]]
 def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Save the ticket as a draft, or close it (`close: true`). Closing an
     attended appointment requires the sales disposition, both paperwork
-    statuses, the File Review 6 Block status (with a reason when not complete) and a
+    statuses, the Family Circle status (with a reason when not complete) and a
     follow-up date when one is needed. It never marks paperwork done because
     the family showed, never invents referrals, and never counts a pending
     decision as a sale."""
@@ -251,6 +251,7 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
     b, owner = appointment(db, prog, w, appointment_id)
     d = (db.query(BookitDisposition).filter(BookitDisposition.organization_id == org,
                                             BookitDisposition.appointment_id == appointment_id).first())
+    before = disposition_dict(d) if d is not None else None
     if d is None:
         d = BookitDisposition(organization_id=org, appointment_id=appointment_id, lead_id=b.lead_id)
         db.add(d)
@@ -264,7 +265,7 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
         raise BookitError("Sales result isn't one of the choices.")
     ev = body.get("evo6_status", d.evo6_status)
     if ev and ev not in EVO6_COLLECTION:
-        raise BookitError("File Review 6 Block status isn't one of the choices.")
+        raise BookitError("Family Circle status isn't one of the choices.")
     for k in ("pta_status", "ppg_status"):
         v = body.get(k, getattr(d, k))
         if v and v not in (PTA_STATUSES if k == "pta_status" else PPG_STATUSES):
@@ -304,9 +305,9 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
             if not d.ppg_status:
                 missing.append("the Planning Guide status")
             if not d.evo6_status:
-                missing.append("the File Review 6 Block status")
+                missing.append("the Family Circle status")
             elif d.evo6_status != "complete" and not d.evo6_reason:
-                missing.append("why the File Review 6 Block isn't complete")
+                missing.append("why the Family Circle isn't complete")
             if d.sales_disposition in ("pending_decision", "follow_up_needed") and not d.follow_up_on:
                 missing.append("the follow-up date")
             if d.sales_disposition == "closed_sale" and not _has_closed_sale(db, org, appointment_id):
@@ -339,14 +340,24 @@ def close_ticket(db: Session, prog, w: Who, appointment_id: str, body: Dict[str,
     # Outcome / Sold? / notes -> the sheet and the app (one road)
     if closing or "outcome" in body:
         if d.outcome:
-            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "outcome", d.outcome)
+            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "outcome", d.outcome, retry_safe=True)
         if d.sales_disposition in ("closed_sale", "no_sale"):
             sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "sold",
-                       "Yes" if d.sales_disposition == "closed_sale" else "No")
+                       "Yes" if d.sales_disposition == "closed_sale" else "No", retry_safe=True)
         if closing and d.final_notes:
-            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "notes", d.final_notes[:2000])
+            sheet_edit(db, org, w, RS.APPOINTMENTS, appointment_id, "notes", d.final_notes[:2000], retry_safe=True)
         kick(prog)
-    audit(db, org, w, "disposition", appointment_id, "close" if closing else "draft", "outcome", None, d.outcome)
+    # a retried save with nothing new records nothing new (Dec 6: partial-save recovery)
+    def _same(x, y):
+        drop = ("closed_at", "closed_by", "updated_at")
+        return x is not None and {k: v for k, v in x.items() if k not in drop} == {k: v for k, v in y.items() if k not in drop}
+    if closing and before and before.get("closed_at") and _same(before, disposition_dict(d)):
+        # the same close sent again (a retry after a timeout): keep the first close as it was
+        d.closed_at = datetime.fromisoformat(before["closed_at"].rstrip("Z"))
+        d.closed_by = before.get("closed_by")
+    if before is None or before != disposition_dict(d):
+        audit(db, org, w, "disposition", appointment_id, "close" if closing else "draft", "outcome",
+              (before or {}).get("outcome"), d.outcome, lead_id=b.lead_id)
     db.flush()
     nxt = []
     if d.pta_status == "completed" and d.evo6_status != "complete":

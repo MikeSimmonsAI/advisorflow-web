@@ -304,11 +304,28 @@ def mark_read(db: Session, org: str, w: Who, ids) -> int:
     return n
 
 
-def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, value: str) -> None:
-    """Send a team field to the sheet + app through the board's road (one road)."""
-    from app.models.program_models import HandoffPendingEdit as E
+def sheet_edit(db: Session, org: str, w: Who, tab: str, row_id: str, key: str, value: str,
+               retry_safe: bool = False) -> bool:
+    """Send a team field to the sheet + app through the board's road (one road).
+    retry_safe (close-ticket saves): a repeat of the value already waiting or
+    stored adds nothing. Callers that update the stored row themselves first
+    (handoffs) leave it off so their edit still reaches the board."""
+    import json as _json
+    from app.models.program_models import HandoffPendingEdit as E, HandoffSheetRow as R
+    last = (db.query(E.value).filter(E.organization_id == org, E.row_id == row_id, E.tab == tab, E.key == key,
+                                     E.applied_at.is_(None)).order_by(E.created_at.desc()).first())
+    if last is not None:
+        have = last[0] or ""
+    elif not retry_safe:
+        have = None
+    else:
+        rec = db.query(R).filter(R.organization_id == org, R.row_id == row_id).first()
+        have = (_json.loads(rec.staff_json or "{}").get(key) or "") if rec is not None else None
+    if have is not None and str(have) == str(value or ""):
+        return False
     db.add(E(organization_id=org, row_id=row_id, tab=tab, key=key, value=value, by_user_id=w.user_id,
              by_name=w.name, created_at=datetime.utcnow()))
+    return True
 
 
 def kick(prog) -> None:

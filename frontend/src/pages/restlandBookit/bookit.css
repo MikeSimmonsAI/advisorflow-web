@@ -512,3 +512,15 @@
 .bk-fut th:nth-child(4) { width: 14%; } .bk-fut th:nth-child(5) { width: 12%; } .bk-fut th:nth-child(6) { width: 10%; }
 .bk-fut th:last-child { width: 64px; } .bk-fut td, .bk-fut th { overflow-wrap: anywhere; }
 .bk-fut .bk-urgtag { white-space: normal; }
+/* queue readability (rev 4): explicit widths, gutters, two-line dates */
+.bk-fut th:nth-child(1) { width: 14%; } .bk-fut th:nth-child(2) { width: 8%; } .bk-fut th:nth-child(3) { width: 11%; }
+.bk-fut th:nth-child(4) { width: 13%; } .bk-fut th:nth-child(5) { width: 12%; } .bk-fut th:nth-child(6) { width: 9%; }
+.bk-fut th:nth-child(7) { width: 8%; } .bk-fut th:nth-child(8), .bk-fut th:nth-child(9) { width: 11%; }
+.bk-fut th, .bk-fut td { padding: 8px 12px 8px 8px; }
+.bk-fut td + td, .bk-fut th + th { border-left: 1px solid #EDF1EC; }
+.bk-fut td.nw { overflow-wrap: normal; word-break: normal; }
+.bk-when2 { display: flex; flex-direction: column; line-height: 1.3; }
+.bk-when2 span:last-child { color: var(--ink2); font-size: 12.5px; }
+.bk-progress-line { margin: 0 0 8px; color: var(--forest); }
+.bk-filters-fu select { min-height: 38px; }
+@media (max-width: 700px) { .bk-fuq > h2 { display: block; } .bk-fuq > h2 small { display: block; margin: 4px 0 0; } .bk-fucards { padding-bottom: 64px; } }

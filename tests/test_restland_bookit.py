@@ -168,7 +168,7 @@ def test_closing_a_ticket_requires_the_real_answers_and_reaches_the_sheet(setter
     assert draft["disposition"]["is_draft"]
     with pytest.raises(core.BookitError) as e:
         workflow.close_ticket(db, prog, ann, mine.id, {"close": True})
-    assert "sales result" in str(e.value) and "File Review 6 Block" in str(e.value)
+    assert "sales result" in str(e.value) and "Family Circle" in str(e.value)       # renamed Dec 6 (display only)
     with pytest.raises(core.BookitError) as e:                 # partial File Review 6 Block needs a reason
         workflow.close_ticket(db, prog, ann, mine.id, {"close": True, "sales_disposition": "no_sale",
                                                        "pta_status": "completed", "ppg_status": "provided",

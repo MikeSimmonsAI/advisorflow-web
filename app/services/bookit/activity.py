@@ -81,7 +81,7 @@ def title(entity: str, action: str, field: Optional[str], new=None) -> str:
     if entity == "note" or f == "note":
         return "Note added"
     if entity in ("referral_batch", "referral_contact", "referral"):
-        return "Six-Block %s" % {"create": "started" if entity == "referral_batch" else "name added"}.get(action, "updated")
+        return "Family Circle %s" % {"create": "started" if entity == "referral_batch" else "contact added"}.get(action, "updated")
     if entity == "assessment" or f.startswith("product:"):
         return "Needs updated"
     if entity == "service_request":

@@ -16,7 +16,7 @@ export const useBk = () => useContext(Bk)
 // "Advisor workspace" then "Operations" in the side menu.
 const ADVISOR_NAV = [
   ['', 'My Day'], ['appointments', 'Appointments'], ['calendar', 'Calendar'], ['follow-ups', 'Follow-Ups'],
-  ['families', 'My Families'], ['evo6', 'File Review 6 Block'], ['add-leads', 'At-Need 6 Block'],
+  ['families', 'My Families'], ['evo6', 'Family Circle'], ['add-leads', 'Aftercare Circle'],
   ['service', 'Service Requests'], ['sales', 'Sales & Revenue'], ['performance', 'Performance'],
   ['checkup', 'My Check-up'], ['notifications', 'Notifications'], ['availability', 'My Availability'], ['profile', 'My Profile'],
 ]
@@ -25,7 +25,7 @@ const OPS_MANAGER = [['advisors', 'Team'], ['my-team', 'Team Scorecards'], ['com
 // Supervisors (owner, Dec 5 4:34 PM): see everything, their own team first;
 // the one thing they change is moving an appointment to someone else.
 const SUP_NAV = [['', 'Team Scorecards'], ['appointments', 'Appointments'], ['calendar', 'Calendar'], ['follow-ups', 'Follow-Ups'],
-  ['families', 'Families'], ['evo6', 'File Review 6 Block'], ['add-leads', 'At-Need 6 Block'], ['service', 'Service Requests'],
+  ['families', 'Families'], ['evo6', 'Family Circle'], ['add-leads', 'Aftercare Circle'], ['service', 'Service Requests'],
   ['sales', 'Sales & Revenue'], ['performance', 'Performance'], ['checkup', 'Check-up'], ['notifications', 'Notifications']]
 const OPS_SUP = [['advisors', 'Team'], ['command', 'Management']]
 // Management is one menu item; its four screens are tabs inside it.
@@ -37,7 +37,7 @@ const HEADINGS = {
   appointments: ['Appointments', 'Your appointments', 'Every advisor'],
   'follow-ups': ['Follow-Ups', 'Your follow-ups', 'Every advisor'],
   families: ['My Families', 'Your families', 'Every advisor'],
-  evo6: ['File Review 6 Block', 'Family networks from file reviews', 'Family networks from file reviews'],
+  evo6: ['Family Circle', 'Family networks from file reviews', 'Family networks from file reviews'],
   calendar: ['Calendar', 'Central time', 'Central time · every advisor'],
   performance: ['Performance', 'Your numbers', 'Team and advisor numbers'],
   notifications: ['Notifications', 'Reminders and alerts', 'Reminders and alerts'],
@@ -46,7 +46,7 @@ const HEADINGS = {
   advisors: ['Team', 'Advisors and their work', 'Advisors and their work'],
   checkup: ['Check-up', 'Were your no-shows real, and did you follow up?', 'Were the no-shows real, and did we follow up?'],
   'my-team': ['Team Scorecards', 'Your team first, then everyone', 'Every team and the company'],
-  'add-leads': ['At-Need 6 Block', 'At-need families', 'At-need families'],
+  'add-leads': ['Aftercare Circle', 'At-need families', 'At-need families'],
   service: ['Service Requests', 'Family requests', 'Family requests'],
   sales: ['Sales & Revenue', 'Your recorded sales', 'Every advisor'],
   command: ['Command Center', 'Management', 'Management'],
@@ -55,7 +55,7 @@ const HEADINGS = {
   settings: ['Settings', 'Management', 'Management'],
 }
 const BOTTOM = [['', 'My Day', 'day'], ['appointments', 'Appointments', 'calendar'], ['follow-ups', 'Follow-Ups', 'repeat'],
-  ['evo6', 'File Review 6 Block', 'network']]
+  ['evo6', 'Family Circle', 'network']]
 const BASE = '/program/restland-bookit'
 const POLL_MS = 30000
 
@@ -187,7 +187,7 @@ export default function BookitApp() {
             {[['families', 'My Families', 'family'], ['calendar', 'Calendar', 'calendar'], ['performance', 'Performance', 'chart'],
               ['notifications', 'Notifications', 'bell'], ['availability', 'My Availability', 'calendar'], ['profile', 'My Profile', 'user'],
               ...(me?.me?.manager ? [['advisors', 'Team', 'users'], ['command', 'Management', 'shield']] : []),
-              ['add-leads', 'At-Need 6 Block', 'heart'], ['service', 'Service Requests', 'wrench'], ['sales', 'Sales & Revenue', 'dollar']].map(([p, l, ic]) =>
+              ['add-leads', 'Aftercare Circle', 'heart'], ['service', 'Service Requests', 'wrench'], ['sales', 'Sales & Revenue', 'dollar']].map(([p, l, ic]) =>
               <button key={p} onClick={() => go(p)}><Icon name={ic} />{l}</button>)}
             <button onClick={() => { setMore(false); setCopilot(true) }}><Icon name="spark" />FSA Coach</button>
             <button onClick={() => nav('/workspaces')}><Icon name="out" />Program Access</button>
