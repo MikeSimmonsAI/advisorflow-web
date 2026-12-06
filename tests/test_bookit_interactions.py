@@ -244,9 +244,13 @@ def test_retry_does_not_submit_twice_and_corrections_keep_the_original(setter, s
     from app.services.bookit import activity
     feed = activity.family(db, prog, mgr, lead.id)["items"]
     reviews = [e for e in feed if e["record"].get("type") == "follow_up" and e["what"].startswith("Follow-up update")]
-    assert reviews[0]["what"].endswith("(correction)") and reviews[0]["record"]["corrects"] == first["record"]["id"]
-    assert all(e["at_label"].endswith(("CST", "CDT")) for e in reviews) and reviews[0]["actor"] == "Ann"
-    assert any("Conversation happened Dec 6, 2026 at 9:05 AM CST" in e["note"] for e in reviews)
+    fixed = [e for e in reviews if e["what"] == "Follow-up update corrected"]
+    assert fixed and fixed[0]["record"]["corrects"] == first["record"]["id"] and fixed[0]["details"]["corrects"] == first["record"]["id"]
+    assert all(e["at_label"].endswith(("CST", "CDT")) for e in reviews) and all(e["actor"] == "Ann" for e in reviews)
+    orig = [e for e in reviews if e["what"] == "Follow-up update saved"][0]
+    assert orig["occurred_label"] == "Dec 6, 2026 at 9:05 AM CST" and orig["details"]["conversation_occurred"] == "Dec 6, 2026 at 9:05 AM CST"
+    assert not any("PRIVATE" in str(e) for e in feed)                                    # staff-only notes never in the feed
+    assert any(e["what"] == "Restland record update confirmed" for e in feed)
     assert feed == activity.family(db, prog, mgr, lead.id)["items"]                      # same order every time
 
 
@@ -271,12 +275,14 @@ def test_messaging_states_come_from_what_actually_happened(setter, sample_adviso
     from app.services.bookit import system_contact as SC
     monkeypatch.setattr(SC, "hand_over", lambda *a, **k: None)
     r = I.save(db, prog, _who("Ann"), "u", "follow_up", rid, {"data": FULL, "submit": True})
-    assert r["record"]["system_state"] == "submitted" and any("nothing has been sent yet" in x for x in r["results"])
+    assert r["record"]["system_state"] == "submitted" and any("Nothing has been sent yet" in x for x in r["results"])
+    assert r["results"][0].startswith("Update saved ")                                    # the save is reported first, on its own
     db.add(T(conversation_id=conv.id, organization_id=org.id, lead_id=lead.id, role="ai", text="Hi", delivery="sent",
              created_at=datetime.utcnow() + timedelta(seconds=2)))
     db.commit()
     h = I.records(db, prog, _who("Ann"), "follow_up", rid)["history"][0]
     assert h["system_state"] == "sent" and "delivery to the phone/inbox not confirmed" in h["system_detail"]
+    assert h["system_label"] == "Handed to the provider (delivery not confirmed)"
     h2 = I.records(db, prog, _who("Ann"), "follow_up", rid)["history"][0]
     assert [e["state"] for e in h2["events"]] == ["submitted", "sent"]                      # recorded once
 
@@ -292,4 +298,66 @@ def test_planning_guide_by_email_needs_an_address(setter, sample_advisor, monkey
     r = I.save(db, prog, _who("Ann"), "u", "follow_up", rid, {"data": dict(FULL, next_action="Queue planning guide/document delivery",
                                                                            guide_method="email"), "submit": True})
     assert r["record"]["system_state"] == "failed" and not calls
-    assert any("Messaging blocked: missing email address" in x for x in r["results"])
+    assert any("Planning guide not emailed: this family has no email address" in x for x in r["results"])
+    assert any(x.startswith("Next step: Add an email address") for x in r["results"])
+    assert not any("email still works" in x.lower() or "email can still" in x.lower() for x in r["results"])
+    assert r["results"][0].startswith("Update saved ")
+
+
+
+def test_texting_outage_never_promises_email_to_a_family_without_one():
+    reason = "HTTP 401 error: authentication failed, account AC123 with status 4 is not active"
+    none = I.plain_block(reason, {"email": False, "text": True})
+    some = I.plain_block(reason, {"email": True, "text": True})
+    assert "company texting service is down" in none and "no usable email address" in none and "add an email" in none
+    assert "email can still reach them" in some
+    assert "AC123" not in none and "401" not in none                                       # no provider codes
+    assert "Email still works" not in none and "email can still" not in none.lower()
+    lead = SimpleNamespace(email=None, allow_email=True, phone="+12145550100", status="new")
+    assert I.family_channels(lead) == {"email": False, "text": True}
+    assert I.family_channels(SimpleNamespace(email="a@b.co", allow_email=True, phone=None, status="dnc")) == {"email": False, "text": False}
+
+
+def test_an_older_failed_message_does_not_describe_a_new_update(setter, sample_advisor, monkeypatch):
+    from app.models.program_models import ProgramConversationTurn as T
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    _on(db, prog)
+    db.add(T(conversation_id=conv.id, organization_id=org.id, lead_id=lead.id, role="ai", text="old",
+             delivery="blocked", reason="authentication failed, not active", created_at=datetime.utcnow() - timedelta(days=1)))
+    db.commit()
+    from app.services.bookit import system_contact as SC
+    monkeypatch.setattr(SC, "hand_over", lambda *a, **k: None)
+    r = I.save(db, prog, _who("Ann"), "u", "follow_up", rid, {"data": FULL, "submit": True})
+    assert r["record"]["system_state"] == "submitted" and not any("not sent" in x.lower() for x in r["results"][1:2])
+    h = I.records(db, prog, _who("Ann"), "follow_up", rid)["history"][0]
+    assert h["system_state"] == "submitted"                                               # the old failure stays old
+    cards = I.follow_up_cards(db, prog, _who("Ann"))
+    assert cards[rid]["delivery_issue_at"] < h["submitted_at"]                             # shown with its own (earlier) time
+
+
+def test_urgency_is_set_by_a_person_persists_and_is_audited(setter, sample_advisor):
+    from app.models.bookit_models import BookitAudit
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    assert I.follow_up_cards(db, prog, _who("Ann"))[rid]["urgency"] is None               # "Not set" - nothing inferred
+    out = I.set_urgency(db, prog, _who("Ann"), rid, "high")
+    assert out["urgency"] == "high" and out["urgency_by"] == "Ann" and out["urgency_at"].endswith("Z")
+    c = I.follow_up_cards(db, prog, _who("Ann"))[rid]
+    assert (c["urgency"], c["urgency_by"]) == ("high", "Ann")
+    a = db.query(BookitAudit).filter_by(entity="follow_up", entity_id=rid, field="urgency").one()
+    assert (a.old_value, a.new_value, a.source, a.lead_id) == ("not set", "high", "advisor", lead.id)
+    with pytest.raises(BookitError):
+        I.set_urgency(db, prog, _who("Ann"), rid, "critical")
+    with pytest.raises(BookitError):
+        I.set_urgency(db, prog, _who("Bob"), rid, "low")                                  # not Bob's
+    assert I.set_urgency(db, prog, _who("Ann"), rid, "")["urgency"] is None               # back to not set
+
+
+def test_missing_next_action_is_flagged_not_invented(setter, sample_advisor, monkeypatch):
+    db, org, prog, lead, conv, rid = _fu(setter, sample_advisor)
+    assert I.follow_up_cards(db, prog, _who("Ann"))[rid]["next_action_needed"] is True
+    from app.services.bookit import system_contact as SC
+    monkeypatch.setattr(SC, "hand_over", lambda *a, **k: None)
+    I.save(db, prog, _who("Ann"), "u", "follow_up", rid, {"data": FULL, "submit": True})
+    c = I.follow_up_cards(db, prog, _who("Ann"))[rid]
+    assert c["next_action_needed"] is False and c["latest"]["next_action"] == FULL["next_action"]
+    assert c["latest"]["contact_person"] == "Mirela" and c["latest"]["relationship"] == "Daughter"   # same identity as the workspace

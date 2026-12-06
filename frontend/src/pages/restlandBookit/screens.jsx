@@ -758,7 +758,7 @@ function FollowUpForm({ d, id, setDirty, onDone, onCancel }) {
 // contact attempt, next follow-up. Rescheduled / Cancelled -> reason and the
 // real move or cancel on the calendar. Sheet columns (Outcome, Sold?, What was
 // sold, link, notes) still go to the sheet the same way as before.
-function UpdateBlock({ d, onSaved, setMode, startOutcome, compact }) {
+function UpdateBlock({ d, onSaved, setMode, startOutcome, compact, registerSave }) {
   const { say, refresh, me, go } = useBk()
   const a = d.appointment || {}
   const dis = d.disposition || {}
@@ -770,9 +770,33 @@ function UpdateBlock({ d, onSaved, setMode, startOutcome, compact }) {
     cancel_reason: dis.cancel_reason || '', further_follow_up: dis.further_follow_up ?? null, change_reason: dis.change_reason || '',
     next_action: dis.next_action || '', evo6_status: dis.evo6_status || '', evo6_reason: dis.evo6_reason || '' }))
   const [busy, setBusy] = useState(false)
+  const base = useRef(null)
+  if (base.current === null) base.current = JSON.stringify(v)
   const set = (k, x) => setV(o => ({ ...o, [k]: x }))
   const o = v.outcome
   const live = /^(Booked|Confirmed)/.test(a.status || '')
+  // Inside the family file the outcome is saved by the ONE "Save review"
+  // button (owner, Dec 6): it hands over its own save; the result says what
+  // was saved. Both writes are safe to repeat (same values, no new records).
+  const saveOutcome = async () => {
+    const sheetKeys = ['sold', 'sold_what', 'link', 'notes'].concat(['Showed', 'No-Show'].includes(o) ? ['outcome'] : [])
+    const changes = Object.fromEntries(sheetKeys.filter(k => (a[k] || '') !== v[k]).map(k => [k, v[k]]))
+    try {
+      if (Object.keys(changes).length) await api.patch(R + '/appointments/' + encodeURIComponent(a.id), { data: changes })
+      if (o) {
+        const t = { follow_up_on: v.follow_up_on || null, next_action: v.next_action }
+        if (['Showed', 'No-Show'].includes(o)) t.outcome = o
+        if (o === 'Showed') Object.assign(t, { evo6_status: v.evo6_status || null, evo6_reason: v.evo6_reason })
+        if (o === 'No-Show') Object.assign(t, { noshow_reason: v.noshow_reason || null, contact_attempt: v.contact_attempt || null })
+        if (o === 'Cancelled') Object.assign(t, { cancel_reason: v.cancel_reason || null, further_follow_up: v.further_follow_up })
+        if (o === 'Rescheduled') Object.assign(t, { change_reason: v.change_reason || null })
+        await api.post(R + '/appointments/' + encodeURIComponent(a.id) + '/ticket', { data: t })
+      }
+      base.current = JSON.stringify(v)
+      return { ok: true }
+    } catch (e) { return { ok: false, error: e.message || 'did not save' } }
+  }
+  if (registerSave) registerSave({ dirty: JSON.stringify(v) !== base.current, save: saveOutcome, outcome: o })
   const save = async () => {
     if (busy) return
     setBusy(true)
@@ -846,7 +870,7 @@ function UpdateBlock({ d, onSaved, setMode, startOutcome, compact }) {
         <div className="bk-field gold"><label>Call link / details</label><input value={v.link} onChange={e => set('link', e.target.value)} /></div>
       </div>
       <div className="bk-field gold"><label>Team notes</label><textarea value={v.notes} onChange={e => set('notes', e.target.value)} /></div>
-      <button className="bk-btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : compact ? 'Save outcome' : 'Save'}</button>
+      {!compact && <button className="bk-btn pri" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}
     </div>
   )
 }
@@ -2173,15 +2197,18 @@ export function TeamGlance() {
 // ════════════════════════════════════════════════════════════════════════
 
 function Pick({ label: l, value, onChange, opts, blank = true, req }) {
-  return <div className="bk-field gold"><label>{l}{req && <span className="req"> *</span>}</label>
-    <select value={value || ''} onChange={e => onChange(e.target.value)}>{blank && <option value="" />}{opts.map(o => <option key={o}>{o}</option>)}</select></div>
+  const id = React.useId()
+  return <div className="bk-field gold"><label htmlFor={id}>{l}{req && <span className="req" aria-hidden="true"> *</span>}</label>
+    <select id={id} required={req} aria-required={req || undefined} value={value || ''} onChange={e => onChange(e.target.value)}>{blank && <option value="" />}{opts.map(o => <option key={o}>{o}</option>)}</select></div>
 }
 function Area({ label: l, value, onChange, ph, rows = 3, hint }) {
-  return <div className="bk-field gold"><label>{l}</label><textarea rows={rows} value={value || ''} placeholder={ph || ''} onChange={e => onChange(e.target.value)} />
+  const id = React.useId()
+  return <div className="bk-field gold"><label htmlFor={id}>{l}</label><textarea id={id} rows={rows} value={value || ''} placeholder={ph || ''} onChange={e => onChange(e.target.value)} />
     {hint && <small className="faint">{hint}</small>}</div>
 }
 function Line({ label: l, value, onChange, ph, type = 'text', min }) {
-  return <div className="bk-field gold"><label>{l}</label><input type={type} min={min} value={value || ''} placeholder={ph || ''} onChange={e => onChange(e.target.value)} /></div>
+  const id = React.useId()
+  return <div className="bk-field gold"><label htmlFor={id}>{l}</label><input id={id} type={type} min={min} value={value || ''} placeholder={ph || ''} onChange={e => onChange(e.target.value)} /></div>
 }
 function Chips({ opts, value, onChange, label: l }) {
   const on = new Set(value || [])
@@ -2298,7 +2325,12 @@ function ago(iso) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
   return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'
 }
-function When({ iso }) { return iso ? <time dateTime={iso} title={ctFull(iso, true)}>{ctFull(iso)}</time> : <span className="faint">not recorded</span> }
+function When({ iso, short }) {
+  if (!iso) return <span className="faint">Not recorded</span>
+  const d = new Date(iso)
+  const txt = short ? d.toLocaleDateString('en-US', { timeZone: CT, month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : ctFull(iso)
+  return <time dateTime={iso} title={ctFull(iso, true)}>{txt}</time>
+}
 
 function useInteraction(kind, target) {
   const { say } = useBk()
@@ -2313,7 +2345,8 @@ function useInteraction(kind, target) {
   useEffect(() => { if (rec && v === null) setV({ ...(rec.draft?.data || {}) }) }, [rec])   // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k, x) => { setV(o => ({ ...o, [k]: x })); if (!dirty.current) bump(n => n + 1); dirty.current = true; setState('') }
   const reload = () => api.get(R + '/interactions/' + kind + '/' + encodeURIComponent(target)).then(setRec).catch(() => {})
-  const save = async (submit, extra = {}) => {
+  const show = (lines, st) => { setResults(lines); setState(st) }
+  const save = async (submit, extra = {}, prefix = []) => {
     if (state === 'saving') return null
     setState('saving'); setResults(null)
     try {
@@ -2322,28 +2355,30 @@ function useInteraction(kind, target) {
         submit_key: submit ? key.current : undefined, ...extra } })
       dirty.current = false
       setState(submit ? 'submitted' : 'saved')
-      setResults(r.results || [])
+      setResults([...prefix, ...(r.already ? ['This was already saved — nothing was done twice.'] : []), ...(r.results || []),
+        ...(submit ? ['The form is now empty for the next entry. What you saved is listed under ' + (kind === 'follow_up' ? 'Earlier updates' : 'History') + '.']
+          : ['Draft only: not submitted, nothing sent or scheduled.'])])
       if (submit) { setV({}); setOccurred(''); key.current = newKey() }
       reload()
       say(submit ? 'Update saved.' : 'Draft saved.')
       return r
     } catch (e) {
-      setState('failed')                                 // the form keeps what was typed
-      setResults([(e.message || 'That did not save') + (/draft/i.test(e.message || '') ? '' : ' Nothing was submitted; your input is still here.')])
+      setState('failed')                                 // the form keeps what was typed; the same submit key is reused on retry
+      setResults([...prefix, (e.message || 'That did not save') + (/draft/i.test(e.message || '') ? ' Your entries are still here.' : ' Nothing was submitted; your entries are still here. Trying again is safe.')])
       reload()
       return null
     }
   }
-  return { rec, v, set, save, state, dirty, occurred, setOccurred, results }
+  return { rec, v, set, save, show, state, dirty, occurred, setOccurred, results }
 }
 
 function Results({ I }) {
   if (!I.results) return null
   const bad = I.state === 'failed'
-  const partial = !bad && I.results.some(x => /^(Messaging blocked|Not done)/.test(x))
+  const partial = !bad && I.results.some(x => /^(Message not sent|Not done|Outcome not saved|Next step)/.test(x))
   return <div className={'bk-saveres' + (bad ? ' bad' : partial ? ' part' : '')} role="status" aria-live="polite">
     {partial && <div><b>Saved — but not everything went through:</b></div>}
-    {I.results.map((x, i) => <div key={i}>{/^(Messaging blocked|Not done)/.test(x) ? <b>{x}</b> : x}</div>)}</div>
+    {I.results.map((x, i) => <div key={i}>{/^(Message not sent|Not done|Outcome not saved|Next step)/.test(x) ? <b>{x}</b> : x}</div>)}</div>
 }
 
 function Statuses({ rec }) {
@@ -2369,9 +2404,13 @@ export function Timeline({ leadId, limit = 15, compact }) {
   if (!d.items.length) return <p className="faint">Nothing recorded yet.</p>
   return <ol className={'bk-tl' + (compact ? ' compact' : '')}>{d.items.map(e => <li key={e.id} className={'k-' + e.kind}>
     <div className="h"><b>{e.what}</b>{e.status && <span className={'bk-pill ' + (/fail|block|not sent/.test(e.status) ? 'err' : /pending|waiting|held/.test(e.status) ? 'gold' : '')}>{e.status}</span>}</div>
-    <div className="m"><time dateTime={e.at} title={e.at_label}>{e.at_label}</time> · {e.actor}{e.time_kind ? ' · ' + (TK[e.time_kind] || e.time_kind) + ' time' : ''}{e.record?.corrects ? ' · corrects an earlier entry' : ''}</div>
+    <div className="m">{e.actor} · {e.occurred_label ? <>Recorded <time dateTime={e.at}>{e.at_label}</time> · <b>Conversation occurred {e.occurred_label}</b></> : <time dateTime={e.at}>{e.at_label}</time>}</div>
     {(e.before || e.after) && <div className="c">{e.before ? <><s>{String(e.before).slice(0, 160)}</s> → </> : null}{String(e.after || '').slice(0, 300)}</div>}
-    {e.note && <div className="n">{e.note}</div>}</li>)}
+    {e.note && <div className="n">{e.note}</div>}
+    <details className="d"><summary>Details</summary><dl>
+      <dt>Time ({TK[e.time_kind] || 'record'})</dt><dd>{e.at_seconds}</dd>
+      {Object.entries(e.details || {}).filter(([, x]) => x !== null && x !== undefined && x !== '').map(([k, x]) => <React.Fragment key={k}><dt>{k.replace(/_/g, ' ')}</dt><dd>{String(x)}</dd></React.Fragment>)}
+    </dl></details></li>)}
     {d.more && <li className="more"><button className="bk-btn sm" disabled={busy} onClick={more}>{busy ? 'Loading…' : 'Show older'}</button></li>}</ol>
 }
 
@@ -2379,7 +2418,7 @@ export function Timeline({ leadId, limit = 15, compact }) {
 // A context · B conversation & history (beside) · C outcome & short review
 // · D next action · E supporting details, opened as needed.
 function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome, actions }) {
-  const { me } = useBk()
+  const { me, refresh } = useBk()
   const [tab, setTab] = useState('review')
   const [opts] = useData(R + '/interaction-options')
   const I = useInteraction('appointment_review', id)
@@ -2387,11 +2426,42 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
   setDirtyRef(I.dirty)
   const v = I.v || {}
   const ro = me.me.view_only
+  const outcomeRef = useRef(null)
+  const [sec, setSec] = useState({ outcome: '', review: '' })   // '', 'saved', 'failed'
+  const [busy, setBusy] = useState(false)
+  const reviewHas = vv => ['arrangements_reviewed', 'needs_discussed', 'customer_facts', 'questions', 'decision', 'next_action', 'next_on',
+    'attendees', 'about_person', 'reason_waiting', 'concerns', 'recommendations', 'promised', 'coverage_confirmed', 'unresolved_questions', 'internal_notes']
+    .some(k => vv && (Array.isArray(vv[k]) ? vv[k].length : vv[k]))
+  const saveAll = async () => {
+    if (busy) return
+    setBusy(true)
+    const lines = []
+    const oc = outcomeRef.current
+    let outcomeOk = true
+    if (oc && oc.dirty) {
+      const r = await oc.save()
+      outcomeOk = r.ok
+      setSec(x => ({ ...x, outcome: r.ok ? 'saved' : 'failed' }))
+      lines.push(r.ok ? 'Outcome saved' + (oc.outcome ? ' (' + oc.outcome + ')' : '') + '.' : 'Outcome not saved: ' + r.error + ' Nothing else was saved; your entries are still here.')
+    }
+    if (outcomeOk && reviewHas(I.v)) {
+      const r = await I.save(true, {}, lines)
+      setSec(x => ({ ...x, review: r ? 'saved' : 'failed' }))
+    } else if (outcomeOk && !lines.length) {
+      lines.push('Nothing to save yet.')
+      I.show(lines, 'saved')
+    } else {
+      I.show(lines, outcomeOk ? 'saved' : 'failed')
+    }
+    if (outcomeOk) refresh()
+    setBusy(false)
+  }
+  const anyDirty = I.dirty.current || outcomeRef.current?.dirty
   useEffect(() => {
     setFoot(ro ? null : <>
-      {I.dirty.current && <span className="bk-unsaved" aria-live="polite">● Unsaved</span>}
-      <button className="bk-link" disabled={I.state === 'saving'} onClick={() => I.save(false)}>Save draft</button>
-      <button className="bk-btn pri" disabled={I.state === 'saving'} onClick={() => I.save(true)}>{I.state === 'saving' ? 'Saving…' : 'Save review'}</button></>)
+      {anyDirty && <span className="bk-unsaved" aria-live="polite">● Unsaved changes</span>}
+      <button className="bk-link" disabled={busy || I.state === 'saving'} onClick={() => I.save(false)} title="Keeps the review as a draft. Does not save the outcome or start anything.">Save draft</button>
+      <button className="bk-btn pri" disabled={busy || I.state === 'saving'} onClick={saveAll}>{busy ? 'Saving…' : 'Save review'}</button></>)
   })                                                           // eslint-disable-line react-hooks/exhaustive-deps
   if (!opts || !I.rec || I.v === null) return <Skeleton rows={8} />
   const s = I.set
@@ -2415,10 +2485,9 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
     {tab === 'review' && <div className="bk-ws-2">
       <div className="bk-ws-main">
         <Results I={I} />
-        {!ro && <section className="bk-card"><h2>Outcome</h2>
-          <UpdateBlock d={d} onSaved={() => {}} setMode={onShortcut} startOutcome={startOutcome} compact />
-          <p className="faint">“Save outcome” records the outcome on the appointment only. The review below is saved with Save review.</p></section>}
-        <section className="bk-card"><h2>Review</h2>
+        {!ro && <section className="bk-card"><h2>Outcome <SecState s={sec.outcome} dirty={outcomeRef.current?.dirty} /></h2>
+          <UpdateBlock d={d} onSaved={() => {}} setMode={onShortcut} startOutcome={startOutcome} compact registerSave={x => { outcomeRef.current = x }} /></section>}
+        <section className="bk-card"><h2>Review <SecState s={sec.review} dirty={I.dirty.current} /></h2>
           <Area label="What you discussed" value={v.arrangements_reviewed} onChange={x => s('arrangements_reviewed', x)} rows={3} />
           <div className="bk-grid g2">
             <Pick label="Family's decision" value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} />
@@ -2472,8 +2541,7 @@ function ReviewWorkspace({ d, id, setDirtyRef, onShortcut, setFoot, startOutcome
 function fuBits(f, c, t) {
   const L = c?.latest || {}
   const reason = (f.why || '').split('\n')[0].replace(/^Needs a person:?\s*/i, '').trim()
-  let next = L.next_action || nextAction(f)
-  if (next && reason && next.trim().toLowerCase() === reason.toLowerCase()) next = 'Decide the next step'
+  const next = L.next_action || null                  // only what someone chose - never guessed
   const contact = L.contact_person ? L.contact_person + (L.relationship ? ' · ' + L.relationship : '') : null
   const flags = []
   if (f.new_reply) flags.push(['New reply', 'err'])
@@ -2482,29 +2550,30 @@ function fuBits(f, c, t) {
   if (c?.delivery_issue) flags.push(['Delivery issue', 'err'])
   if (c?.draft) flags.push(['Draft', ''])
   const due = f.follow_up_on ? fmtDate(f.follow_up_on, { month: 'short', day: 'numeric' }) + ' · ' + (L.agreed_time || 'Time not specified') : 'No date'
-  return { reason, next, contact, flags, due }
+  return { reason, next, contact, flags, due, urg: c?.urgency || null }
 }
 
 function FuList({ rows, cards, t, showWho, onOpen, active }) {
   return <>
-    <table className="bk-fut"><thead><tr><th>Family / contact</th><th>Reason</th><th>Latest message</th><th>Next action</th><th>Due (CT)</th>
+    <table className="bk-fut"><thead><tr><th>Family / contact</th><th>Urgency</th><th>Reason</th><th>Latest message</th><th>Next action</th><th>Due (CT)</th>
       {showWho && <th>Advisor</th>}<th>Last interaction</th><th>Updated</th><th /></tr></thead>
       <tbody>{rows.map(f => { const c = cards?.[f.id]; const b = fuBits(f, c, t)
         return <tr key={f.id} className={active === f.id ? 'on' : ''}>
           <td><b>{f.family}</b><div className="sub">{b.contact || 'Contact not recorded'}</div>{b.flags.length > 0 && <div className="fl">{b.flags.map(([l, k]) => <span key={l} className={'bk-pill ' + k}>{l}</span>)}</div>}</td>
+          <td><UrgTag u={b.urg} /></td>
           <td>{b.reason || '—'}</td>
           <td className="msg">{f.said ? '“' + f.said.slice(0, 80) + (f.said.length > 80 ? '…' : '') + '”' : <span className="faint">none</span>}</td>
-          <td>{b.next}</td><td className="nw">{b.due}</td>{showWho && <td>{f.assigned || 'Unassigned'}</td>}
-          <td className="nw">{c?.last_at ? <><When iso={c.last_at} /><div className="sub">{ago(c.last_at)}</div></> : <span className="faint">none</span>}</td>
-          <td className="nw">{c?.updated_at ? <><When iso={c.updated_at} /><div className="sub">by {c.updated_by || 'not recorded'}</div></> : <span className="faint">not updated</span>}</td>
+          <td>{b.next || <span className="bk-pill gold">Next action needed</span>}</td><td className="nw">{b.due}</td>{showWho && <td>{f.assigned || 'Unassigned'}</td>}
+          <td className="nw">{c?.last_at ? <><When iso={c.last_at} short /><div className="sub">{ago(c.last_at)}</div></> : <span className="faint">none</span>}</td>
+          <td className="nw">{c?.updated_at ? <><When iso={c.updated_at} short /><div className="sub">by {c.updated_by || 'Not recorded'}</div></> : <span className="faint">not updated</span>}</td>
           <td><button className="bk-btn sm pri" onClick={e => onOpen(f.id, e.currentTarget)} aria-label={'Open follow-up for ' + f.family}>Open</button></td></tr> })}</tbody></table>
     <div className="bk-fucards">{rows.map(f => { const c = cards?.[f.id]; const b = fuBits(f, c, t)
       return <button key={f.id} className={'bk-fucard' + (active === f.id ? ' on' : '')} onClick={e => onOpen(f.id, e.currentTarget)}>
-        <div className="top"><b>{f.family}</b>{b.flags.map(([l, k]) => <span key={l} className={'bk-pill ' + k}>{l}</span>)}</div>
+        <div className="top"><b>{f.family}</b><UrgTag u={b.urg} />{b.flags.map(([l, k]) => <span key={l} className={'bk-pill ' + k}>{l}</span>)}</div>
         <div className="sub">{b.contact || 'Contact not recorded'}{showWho ? ' · ' + (f.assigned || 'Unassigned') : ''}</div>
         <div><b>Why:</b> {b.reason || '—'}</div>
         {f.said && <div className="msg">“{f.said.slice(0, 90)}{f.said.length > 90 ? '…' : ''}”</div>}
-        <div><b>Next:</b> {b.next} · {b.due}</div>
+        <div><b>Next:</b> {b.next || <span className="bk-pill gold">Next action needed</span>} · {b.due}</div>
         <div className="sub">{c?.updated_at ? <>Updated <When iso={c.updated_at} /> by {c.updated_by || 'not recorded'}</> : 'Not updated yet'}</div></button> })}</div></>
 }
 
@@ -2514,7 +2583,8 @@ const NEXT_NEEDS = {
   'Queue planning guide/document delivery': 'guide', 'Escalate for staff action': 'escalate',
 }
 function FollowUpWorkspace({ id, onClose }) {
-  const { me, refresh } = useBk()
+  const { me, refresh, say } = useBk()
+  const [tried, setTried] = useState(false)
   const [w] = useData(R + '/work')
   const [opts] = useData(R + '/interaction-options')
   const [cards] = useData(R + '/follow-ups/cards')
@@ -2536,10 +2606,16 @@ function FollowUpWorkspace({ id, onClose }) {
   const c = cards?.[id] || {}
   const last = I.rec.history[0]
   const b = fuBits(f, c, today())
-  const contact = v.contact_person || last?.data.contact_person
-  const rel = v.contact_relationship || last?.data.contact_relationship
+  const contact = last?.data.contact_person                       // same saved identity the queue shows
+  const rel = last?.data.contact_relationship
   const need = NEXT_NEEDS[v.next_action]
-  const save = async submit => { const r = await I.save(submit); if (r) refresh(); return r }
+  const probs = fuProblems(v)
+  const err = k => (tried && probs[k]) ? <small className="bk-ferr" role="alert">{probs[k]}</small> : null
+  const save = async submit => {
+    if (submit && Object.keys(probs).length) { setTried(true); I.show(['Not saved yet: fix the fields marked below. Your entries are still here.'], 'failed'); return null }
+    const r = await I.save(submit); if (r) { refresh(); setTried(false) } return r
+  }
+  const setUrg = async level => { const r = await send(() => api.post(R + '/follow-ups/' + encodeURIComponent(id) + '/urgency', { data: { level } }), say, 'Urgency saved.'); if (r) refresh() }
   return <Panel wide title={f.family} sub={(contact ? 'Speaking with ' + contact + (rel ? ' · ' + rel : '') + ' · ' : '') + (f.assigned || 'Unassigned') + ' · ' + (f.open ? 'Open' : 'Completed') + ' · Due ' + b.due} onClose={close}
     foot={!ro && <>
       {I.dirty.current && <span className="bk-unsaved">● Unsaved</span>}
@@ -2549,39 +2625,43 @@ function FollowUpWorkspace({ id, onClose }) {
       <p className="bk-why"><b>Why:</b> {b.reason || '—'}{f.said ? <> · <b>They said:</b> “{f.said}”</> : null}{last ? <> · <span className="faint">Last update <When iso={last.submitted_at} /> by {last.submitted_by}</span></> : null}</p>
       <div className="bk-qabar">{f.lead_id && <button className="bk-btn sm" onClick={() => setFamily(true)}><Icon name="open" />Open family</button>}
         {!ro && f.lead_id && <button className="bk-btn sm" onClick={() => setBooking(true)}><Icon name="calendar" />Book appointment</button>}
+        <label className="bk-urgpick">Urgency <select aria-label="Urgency" value={c.urgency || ''} disabled={ro} onChange={e => setUrg(e.target.value)}>
+          <option value="">Not set</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label>
         <button className="bk-btn sm bk-only-phone" onClick={() => setSide(x => !x)}>{side ? 'Hide' : 'Show'} conversation</button></div></div>
     {!I.rec.linked && <div className="bk-note">This follow-up isn't linked to a family record. Nothing can be saved until management links it.</div>}
-    {c.delivery_issue && <div className="bk-note warn"><b>Delivery issue:</b> {c.delivery_issue} The follow-up stays open.</div>}
+    {c.delivery_issue && <div className="bk-note warn"><b>Earlier message not sent</b> (<When iso={c.delivery_issue_at} />): {c.delivery_issue} This describes that earlier message, not your update. The follow-up stays open.</div>}
     <div className="bk-ws-2">
       <div className="bk-ws-main">
         <Results I={I} />
         <section className="bk-card"><h2><span className="step">1</span>What happened?</h2>
           <div className="bk-grid g2">
-            <Pick label="Contact result" req value={v.contact_result} onChange={x => s('contact_result', x)} opts={opts.contact_results} />
-            <Pick label="Family's response" req value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} /></div>
-          <Area label="What did they say?" value={v.what_said} onChange={x => s('what_said', x)} rows={3} ph="Their words and questions, as close as you can." />
+            <div><Pick label="Contact result" req value={v.contact_result} onChange={x => s('contact_result', x)} opts={opts.contact_results} />{err('contact_result')}</div>
+            <div><Pick label="Family's response" req value={v.decision} onChange={x => s('decision', x)} opts={opts.decisions} />{err('decision')}</div></div>
+          <Area label="What did they say?" value={v.what_said} onChange={x => s('what_said', x)} rows={3} ph="Their words and questions, as close as you can." />{err('what_said')}
           {v.contact_result === 'Wrong number' && <div className="bk-note">The number is marked unusable for texts when you save. <Line label="Correct number or contact, if you know it (optional)" value={v.contact_correction} onChange={x => s('contact_correction', x)} /></div>}
           {v.decision === 'No further contact requested' && <div className="bk-note warn">Saving applies Do Not Contact right away: no more texts, emails or automated follow-ups to this family. To turn down just one item, choose “Declined this item” instead.
             <Line label="Anything about the request (optional)" value={v.nfc_reason} onChange={x => s('nfc_reason', x)} /></div>}
           <div className="bk-field"><label>When did this happen? (leave empty if just now)</label><input type="datetime-local" value={I.occurred} onChange={e => I.setOccurred(e.target.value)} /></div>
         </section>
         <section className="bk-card"><h2><span className="step">2</span>What happens next?</h2>
-          <Pick label="Next action" req value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} />
+          <Pick label="Next action" req value={v.next_action} onChange={x => s('next_action', x)} opts={opts.next_actions} />{err('next_action')}
           {(need === 'date' || v.decision === 'Requested later contact') && <div className="bk-grid g3">
             <Line label="Agreed date" type="date" min={today()} value={v.agreed_on} onChange={x => s('agreed_on', x)} />
             <Line label="Agreed time (if any)" value={v.agreed_time} onChange={x => s('agreed_time', x)} ph="e.g. after 3 PM" />
-            <label className="bk-check"><input type="checkbox" checked={!!v.later_not_agreed} onChange={e => s('later_not_agreed', e.target.checked)} /> No date agreed</label></div>}
+            <label className="bk-check"><input type="checkbox" checked={!!v.later_not_agreed} onChange={e => s('later_not_agreed', e.target.checked)} /> No date agreed</label>{err('agreed_on')}</div>}
           {need === 'book' && <p className="bk-note">Use <button className="bk-btn sm" onClick={() => setBooking(true)}>Book appointment</button>. It checks the calendar before booking.</p>}
-          {need === 'close' && <Line label="Why it's closed (required)" value={v.close_reason} onChange={x => s('close_reason', x)} />}
+          {need === 'close' && <><Line label="Why it's closed (required)" value={v.close_reason} onChange={x => s('close_reason', x)} />{err('close_reason')}</>}
           {need === 'guide' && <div className="bk-grid g2">
             <Pick label="How" value={v.guide_method} onChange={x => s('guide_method', x)} opts={['mail', 'email', 'in_person']} />
             <Line label="Recipient" value={v.guide_recipient} onChange={x => s('guide_recipient', x)} />
             {v.guide_method === 'mail' && <Line label="Verified mailing address (street, city, state, ZIP)" value={v.guide_address} onChange={x => s('guide_address', x)} />}
-            {v.guide_method === 'email' && <Line label="Email (if different from the one on file)" value={v.guide_email} onChange={x => s('guide_email', x)} />}</div>}
+            {v.guide_method === 'email' && <Line label="Email (if different from the one on file)" value={v.guide_email} onChange={x => s('guide_email', x)} />}
+            {err('guide_method')}{err('guide_address')}</div>}
           {v.next_action && v.next_action.startsWith('System') && <Line label="What should the system clarify or provide?" value={v.info_to_clarify} onChange={x => s('info_to_clarify', x)} />}
           <label className="bk-check"><input type="checkbox" checked={!!v.more_info_needed} onChange={e => s('more_info_needed', e.target.checked)} /> Something's missing before anyone can answer</label>
-          {v.more_info_needed && <Area label="What's missing or uncertain" value={v.clarification} onChange={x => s('clarification', x)} rows={2} />}
-          <p className="faint">The system — not you — writes and sends any message, after checking consent, message hours and Do Not Contact.</p>
+          {v.more_info_needed && <><Area label="What's missing or uncertain" value={v.clarification} onChange={x => s('clarification', x)} rows={2} />{err('clarification')}</>}
+          <div className="bk-effect" aria-live="polite"><b>When you save:</b>{effectOf(v).map(([k, t], i) => <div key={i}><span className={'bk-pill ' + (k === 'now' ? 'err' : k === 'sched' || k === 'sys' ? 'info' : '')}>{EFFECT[k]}</span> {t}</div>)}
+            <small className="faint">The system — not you — writes and sends any message.</small></div>
         </section>
         <details className="bk-card bk-sec"><summary>More details (optional)</summary>
           <Chips label="Topics" opts={opts.topics} value={v.topics} onChange={x => s('topics', x)} />
@@ -2609,4 +2689,52 @@ function FollowUpWorkspace({ id, onClose }) {
     {booking && <NewAppointment leadId={f.lead_id} onClose={() => { setBooking(false); refresh() }} />}
     {family && <FamilyPanel id={f.lead_id} onClose={() => setFamily(false)} />}
   </Panel>
+}
+
+function SecState({ s, dirty }) {
+  const t = s === 'failed' ? ['Save failed', 'err'] : dirty ? ['Unsaved changes', 'gold'] : s === 'saved' ? ['Saved', 'ok'] : null
+  return t ? <span className={'bk-pill ' + t[1]} style={{ marginLeft: 8, fontSize: 12, verticalAlign: 3 }}>{t[0]}</span> : null
+}
+
+// What the server will require (mirrors interactions.missing_for_submit) -> shown next to the field.
+function fuProblems(v) {
+  const p = {}
+  if (!v.contact_result) p.contact_result = 'Pick the contact result.'
+  if (!v.decision) p.decision = "Pick the family's response."
+  if (!v.next_action) p.next_action = 'Pick what happens next.'
+  if (v.decision === 'Requested later contact' && !(v.agreed_on || v.later_not_agreed)) p.agreed_on = 'Add the agreed date, or tick “No date agreed”.'
+  if (v.next_action === 'Follow up on agreed date' && !v.agreed_on) p.agreed_on = 'Add the agreed date.'
+  if (v.next_action === 'Close task with reason' && !v.close_reason) p.close_reason = 'Say why it is closed.'
+  if (v.next_action === 'Queue planning guide/document delivery') {
+    if (!v.guide_method) p.guide_method = 'Pick mail, email or in person.'
+    else if (v.guide_method === 'mail' && !(v.guide_recipient && v.guide_address)) p.guide_address = 'Add the recipient and the verified address.'
+  }
+  if (v.more_info_needed && !v.clarification) p.clarification = 'Say what is missing.'
+  if (!(v.what_said || v.questions || v.agreed_steps)) p.what_said = 'Write what happened or what they said.'
+  if ([v.contact_result, v.decision, v.next_action].some(x => x && x.startsWith('Other')) && !(v.what_said || v.other)) p.what_said = 'Explain “Other”.'
+  return p
+}
+
+// Before saving: what this choice will actually do.
+function effectOf(v, assigned) {
+  const out = []
+  if (v.decision === 'No further contact requested') out.push(['now', 'Applies Do Not Contact immediately: no more texts, emails or automated follow-ups to this family.'])
+  if (v.contact_result === 'Wrong number') out.push(['now', 'Marks the number on file as wrong right away (no more texts to it).'])
+  const na = v.next_action || ''
+  if (v.more_info_needed) out.push(['task', 'Creates a clarification task for management. No message until it’s answered.'])
+  else if (na === 'Follow up on agreed date') out.push(['sched', 'Schedules a system follow-up for ' + (v.agreed_on ? fmtDate(v.agreed_on) + ' (10 AM CT)' : 'the agreed date') + '. Nothing is sent before then.'])
+  else if (na.startsWith('System')) out.push(['sys', 'Asks the system to ' + na.replace('System ', '').toLowerCase() + (v.agreed_on ? ' on ' + fmtDate(v.agreed_on) : ' now') + '. The system checks consent, message hours and Do Not Contact first; it may not send.'])
+  else if (na === 'Close task with reason' || na === 'Resolve need') out.push(['doc', 'Closes this follow-up. No message.'])
+  else if (na === 'Escalate for staff action') out.push(['task', 'Sends this to management. No message.'])
+  else if (na === 'Queue planning guide/document delivery') out.push([v.guide_method === 'email' ? 'sys' : 'doc', v.guide_method === 'mail' ? 'Creates a mailing request (shows Mailed only when management confirms).' : v.guide_method === 'email' ? 'Asks the system to email the guide — only if this family has an email address.' : 'Records the guide as given in person.'])
+  else if (na === 'Book/reschedule appointment') out.push(['doc', 'Saves documentation only. Book the visit with Book appointment.'])
+  else if (na) out.push(['doc', 'Saves documentation only. No message.'])
+  if (!out.length) out.push(['doc', 'Pick what happens next to see what saving will do.'])
+  return out
+}
+const EFFECT = { now: 'Immediate', sched: 'Scheduled', sys: 'System action', task: 'Task', doc: 'Documentation' }
+
+function UrgTag({ u }) {
+  if (!u) return <span className="bk-urgtag none">Urgency: not set</span>
+  return <span className={'bk-urgtag ' + u}>{{ high: '▲ High', normal: '● Normal', low: '▼ Low' }[u]}</span>
 }

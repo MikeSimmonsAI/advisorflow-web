@@ -31,12 +31,13 @@ values (existing convention) and are shown as such, never converted.
 | Six-Block (batch, contacts, assignment) | `bookit_referral_*` + `bookit_audit` | person | — | — |
 | At-Need cases, service requests | `bookit_add_cases`, `bookit_service_requests` + `bookit_audit` | person | — | — |
 | Messaging settings, team, availability, goals, test login | `bookit_audit` | management | before/after | Not shown in a family timeline (not family records) |
+| Follow-up urgency (person-set) | `handoff_sheet_rows.staff_json` `_urgency/_urgency_by/_urgency_at` + `bookit_audit` | person | before/after ("not set" → level) | — |
 | Official Restland record | `bookit_interactions.official_*` + `bookit_audit` | management | pending since / confirmed at / by / version / reference | **No connection to Restland's database exists** – manual confirmation only |
 
 ## Family timeline
 `GET /restland-bookit/families/{id}/activity?limit=&before=` merges the sources
 above for one family, newest first, paginated, ties ordered by kind then id.
-Each entry carries what happened, the record, the actor (or named system
+Each entry has a plain title ("Family replied", "Message could not be sent", "Review corrected", "Restland record update confirmed", "Follow-up reassigned") and folded technical details. It carries what happened, the record, the actor (or named system
 process), the time in UTC plus its Central label, the time kind (customer /
 entered / system / provider), the status, and before → after where recorded.
 Internal staff notes and draft saves are not in it.

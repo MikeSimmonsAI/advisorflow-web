@@ -220,6 +220,16 @@ def family_mail(lead_id: str, body: Body, db: Session = Depends(get_db), user: U
         raise HTTPException(status_code=e.status, detail=str(e))
 
 
+@router.post("/follow-ups/{row_id}/urgency")
+def follow_up_urgency(row_id: str, body: Body, db: Session = Depends(get_db), user: User = Depends(require_tenant_user)):
+    """Set or clear a follow-up's urgency (high / normal / low / not set). Audited."""
+    prog, w = _ctx(db, user)
+    try:
+        return interactions.set_urgency(db, prog, w, row_id, (body.data or {}).get("level"))
+    except core.BookitError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
 @router.patch("/follow-ups/{row_id}")
 def edit_follow_up(row_id: str, body: Body, db: Session = Depends(get_db),
                    user: User = Depends(require_tenant_user)):

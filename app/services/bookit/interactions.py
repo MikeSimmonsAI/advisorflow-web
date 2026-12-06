@@ -28,8 +28,9 @@ from app.services.bookit.core import MANAGEMENT, BookitError, Who, audit, ct_lab
 
 CHANNELS = ("Text", "Email", "Phone call", "No preference")
 SYSTEM_LABELS = {"awaiting_details": "Awaiting advisor details", "needs_clarification": "Needs clarification",
-                 "submitted": "Submitted for processing", "scheduled": "Scheduled", "sent": "Sent",
-                 "failed": "Failed / blocked", "no_message": "No message required"}
+                 "submitted": "Submitted to the system (not sent yet)", "scheduled": "Scheduled (not sent yet)",
+                 "sent": "Handed to the provider (delivery not confirmed)",
+                 "failed": "Not sent (blocked)", "no_message": "No message needed", "unknown": "Unknown"}
 OFFICIAL_LABELS = {"not_submitted": "Official record: not submitted",
                    "pending": "Official record: update pending (no connection - enter it by hand)",
                    "confirmed": "Official record: update confirmed", "failed": "Official record: update failed"}
@@ -184,19 +185,39 @@ def live_state(db: Session, i: BookitInteraction):
         if t.delivery == "sent":
             return "sent", "Sent %s (delivery to the phone/inbox not confirmed)" % ct_label(t.created_at), t.created_at
         if t.delivery in ("blocked", "dropped", "failed"):
-            return "failed", plain_block(t.reason), t.created_at
+            from app.models.models import Lead
+            lead = db.query(Lead).filter(Lead.id == i.lead_id).first()
+            return "failed", plain_block(t.reason, family_channels(lead)), t.created_at
     if conv is not None and conv.next_followup_at and conv.next_followup_at > datetime.utcnow():
         return "scheduled", "Planned for %s" % ct_label(conv.next_followup_at), None
     return None
 
 
-def plain_block(reason: Optional[str]) -> str:
-    """What an advisor needs to know - no provider codes or account numbers."""
+def family_channels(lead) -> Dict[str, bool]:
+    """What this family can actually be reached by - from their record, not assumptions."""
+    if lead is None:
+        return {"email": False, "text": False}
+    dnc = (getattr(lead, "status", None) or "").lower() == "dnc"
+    email = bool(getattr(lead, "email", None)) and getattr(lead, "allow_email", True) is not False and not dnc
+    text = bool(getattr(lead, "phone", None)) and not dnc
+    return {"email": email, "text": text}
+
+
+def plain_block(reason: Optional[str], channels: Optional[Dict[str, bool]] = None) -> str:
+    """What an advisor needs to know - no provider codes or account numbers.
+    A company texting outage is not the family's problem; email is only
+    mentioned when THIS family has a usable email address."""
     r = (reason or "").lower()
+    ch = channels or {}
     if "contact hours" in r or "quiet" in r:
         return "Held until message hours."
     if "not active" in r or "authentication" in r or "401" in r:
-        return "Texts can't go out right now (company texting account). Email still works."
+        base = "Texts can't go out right now (company texting service is down — not a problem with this family)."
+        if ch.get("email"):
+            return base + " This family has an email address, so email can still reach them."
+        if channels is not None:
+            return base + " This family has no usable email address. Next step: add an email address, or wait for texting to be restored."
+        return base
     if "opt" in r or "stop" in r or "dnc" in r:
         return "The family asked not to be contacted."
     if "real times" in r or "needs-a-human" in r:
@@ -337,24 +358,30 @@ def _occurred(v) -> Optional[datetime]:
 
 
 def results_for(i: BookitInteraction, extra: Optional[Dict[str, Any]] = None) -> List[str]:
-    """Plain sentences of what actually happened - only from saved state."""
+    """Plain sentences of what actually happened - only from saved state.
+    The record save comes first and is separate from messaging."""
     extra = extra or {}
-    out = ["Saved %s by %s." % (ct_label(i.submitted_at or i.updated_at), i.submitted_by or i.created_by)]
+    kind = "Review" if i.kind == "appointment_review" else "Update"
+    out = ["%s saved %s by %s." % (kind, ct_label(i.submitted_at or i.updated_at), i.submitted_by or i.created_by)]
     if i.occurred_at:
-        out.append("Conversation happened %s." % ct_label(i.occurred_at))
+        out.append("Conversation occurred %s." % ct_label(i.occurred_at))
     for line in extra.get("done", []):
         out.append(line)
-    sl = SYSTEM_LABELS.get(i.system_state or "", "")
-    if i.system_state == "scheduled":
-        out.append("Messaging: scheduled — %s. Not sent yet." % (i.system_detail or ""))
-    elif i.system_state == "submitted":
-        out.append("Messaging: handed to the system; nothing has been sent yet.")
-    elif i.system_state == "sent":
-        out.append("Messaging: %s." % (i.system_detail or "sent"))
-    elif i.system_state == "failed":
-        out.append("Messaging blocked: %s" % (i.system_detail or ""))
-    elif sl:
-        out.append("Messaging: %s%s." % (sl.lower(), (" — " + i.system_detail) if i.system_detail else ""))
+    st, det = i.system_state, i.system_detail or ""
+    if st == "scheduled":
+        out.append("Message: scheduled — %s. Not sent yet." % det)
+    elif st == "submitted":
+        out.append("Message: submitted to the system. Nothing has been sent yet.")
+    elif st == "sent":
+        out.append("Message: %s." % det)
+    elif st == "failed":
+        out.append("Message not sent: %s" % (det if det.endswith(".") else det + "."))
+    elif st == "needs_clarification":
+        out.append("Message: on hold until the missing information is answered.")
+    elif st == "no_message":
+        out.append("Message: none needed%s" % ((" — " + det) if det else "."))
+    if extra.get("next_step"):
+        out.append("Next step: %s" % extra["next_step"])
     for k in ("follow_up_warning", "list_warning", "guide_warning"):
         if extra.get(k):
             out.append("Not done: %s" % extra[k])
@@ -514,10 +541,12 @@ def _guide(db, prog, w, i, d, lead, out) -> Dict[str, Any]:
         return out
     email = (d.get("guide_email") or "").strip() or (getattr(lead, "email", None) or "")
     if not email:
-        i.system_state, i.system_detail = "failed", "missing email address."
+        i.system_state, i.system_detail = "failed", "Planning guide not emailed: this family has no email address."
+        out["next_step"] = "Add an email address, or choose mail or in person."
         return out
-    if lead is not None and getattr(lead, "allow_email", True) is False:
-        i.system_state, i.system_detail = "failed", "the family's email is turned off."
+    if lead is not None and (getattr(lead, "allow_email", True) is False or (lead.status or "").lower() == "dnc"):
+        i.system_state, i.system_detail = "failed", "Planning guide not emailed: email is turned off for this family."
+        out["next_step"] = "Choose mail or in person, or ask management why email is off."
         return out
     who = w.name or w.user_name
     return _hand(db, prog, i, lead, _facts(dict(d, agreed_steps="Send the Personal Planning Guide by email to %s"
@@ -589,8 +618,10 @@ def follow_up_cards(db: Session, prog, w: Who) -> Dict[str, Any]:
     fus = [f for f in TB.work(db, prog, person=None if w.manager else w.name)["follow_ups"]
            if str(f.get("id", "")).startswith("FU-")]
     ids = [f["id"] for f in fus]
-    out: Dict[str, Any] = {i: {"latest": None, "draft": False, "delivery_issue": None, "last_at": None,
-                               "updated_at": None, "updated_by": None} for i in ids}
+    fu_by = {f["id"]: f for f in fus}
+    out: Dict[str, Any] = {i: {"latest": None, "draft": False, "delivery_issue": None, "delivery_issue_at": None,
+                               "last_at": None, "updated_at": None, "updated_by": None,
+                               "urgency": None, "urgency_by": None, "urgency_at": None} for i in ids}
     if not ids:
         return out
     me = w.name or w.user_name
@@ -612,7 +643,12 @@ def follow_up_cards(db: Session, prog, w: Who) -> Dict[str, Any]:
                            "decision": d.get("decision"), "next_action": d.get("next_action"),
                            "agreed_on": d.get("agreed_on"), "agreed_time": d.get("agreed_time"),
                            "system_state": r.system_state}
-        from app.models.program_models import HandoffPendingEdit as E
+        from app.models.program_models import HandoffPendingEdit as E, HandoffSheetRow as HR
+        for rid, sj in db.query(HR.row_id, HR.staff_json).filter(HR.organization_id == prog.organization_id,
+                                                                   HR.row_id.in_(chunk)).all():
+            snap = json.loads(sj or "{}")
+            out[rid]["urgency"] = snap.get("_urgency") or None
+            out[rid]["urgency_by"], out[rid]["urgency_at"] = snap.get("_urgency_by"), snap.get("_urgency_at")
         for rid, at, by in (db.query(E.row_id, E.created_at, E.by_name).filter(
                 E.organization_id == prog.organization_id, E.row_id.in_(chunk)).all()):
             stamp = iso_utc(at)
@@ -628,5 +664,36 @@ def follow_up_cards(db: Session, prog, w: Who) -> Dict[str, Any]:
             o = out["FU-" + cid]
             o["last_at"] = iso_utc(at)
             if role == "ai" and delivery in ("blocked", "dropped", "failed"):
-                o["delivery_issue"] = plain_block(reason)
+                f = fu_by.get("FU-" + cid) or {}
+                o["delivery_issue"] = plain_block(reason, {"email": bool(f.get("email")), "text": bool(f.get("phone"))})
+                o["delivery_issue_at"] = iso_utc(at)
+    for o in out.values():
+        o["next_action_needed"] = not (o["latest"] or {}).get("next_action")
     return out
+
+
+URGENCY = ("high", "normal", "low")
+
+
+def set_urgency(db: Session, prog, w: Who, row_id: str, level: Optional[str]) -> Dict[str, Any]:
+    """An explicit urgency a person sets (never inferred). Empty = not set. Audited."""
+    from app.models.program_models import HandoffSheetRow as R
+    if w.view_only:
+        raise BookitError("This login can't change records.", 403)
+    level = (level or "").strip().lower() or None
+    if level is not None and level not in URGENCY:
+        raise BookitError("Urgency must be high, normal, low or not set.")
+    rec = (db.query(R).filter(R.organization_id == prog.organization_id, R.row_id == row_id, R.tab == "Follow-Ups")
+           .with_for_update().first())
+    if rec is None or not w.sees(rec.assigned_to):
+        raise BookitError("Not found.", 404)
+    snap = json.loads(rec.staff_json or "{}")
+    old = snap.get("_urgency")
+    if old != level:
+        snap["_urgency"], snap["_urgency_by"] = level, w.name or w.user_name
+        snap["_urgency_at"] = iso_utc(datetime.utcnow())
+        rec.staff_json = json.dumps(snap)
+        audit(db, prog.organization_id, w, "follow_up", row_id, "update", "urgency", old or "not set",
+              level or "not set", lead_id=rec.lead_id)
+    db.commit()
+    return {"urgency": snap.get("_urgency"), "urgency_by": snap.get("_urgency_by"), "urgency_at": snap.get("_urgency_at")}
