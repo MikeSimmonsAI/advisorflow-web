@@ -153,8 +153,9 @@ def set_test_login(db: Session, prog, w: Who, actor, email: Optional[str], mirro
     c = cfg(prog)
     t = dict(c.get("test_login") or {})
     if mirrors is not None:
-        if mirrors != TEST_NAME and mirrors not in team_names(db, org):
-            raise BookitError("Pick someone on the team, or practice mode.")
+        from app.services.bookit.core import WHOLE_TEAM
+        if mirrors not in (TEST_NAME, WHOLE_TEAM) and mirrors not in team_names(db, org):
+            raise BookitError("Pick someone on the team, the whole team, or practice mode.")
         t["mirrors"] = mirrors
     if email:
         m = db.query(M).filter(M.organization_id == org, M.name == TEST_NAME).first()

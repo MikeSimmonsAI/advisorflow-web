@@ -47,6 +47,8 @@ def is_live(prog) -> bool:
     return bool(cfg(prog).get("live"))
 
 
+WHOLE_TEAM = "Whole team"            # test login: every advisor's work, view only
+
 class Who:
     """The caller, decided on the server."""
 
@@ -126,6 +128,10 @@ def who(db: Session, prog, user, manager: bool) -> Who:
             from app.services.bookit import practice
             practice.turn_on()
             return Who(user, False, practice.NAME, m.id)
+        if test["mirrors"] == WHOLE_TEAM:
+            # Owner, Dec 6: the demo login sees every advisor's real work in one
+            # place, the way management does - and still changes nothing.
+            return Who(user, True, None, m.id, view_only=True)
         return Who(user, False, test["mirrors"], m.id, view_only=True)
     sup = supervisor_of(prog, user)
     if sup is not None:

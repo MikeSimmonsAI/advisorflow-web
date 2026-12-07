@@ -2218,6 +2218,7 @@ function TestLogin() {
       <p>A separate login that shows BookIT exactly as an advisor sees it, view only. It works now, before BookIT is opened to the team, and it's never in the rotation.</p>
       <div className="bk-line"><span>Login email</span><input value={email} onChange={e => setEmail(e.target.value)} style={{ width: 290 }} aria-label="Test login email" /></div>
       <div className="bk-line"><span>Show me the side of</span><select value={who} onChange={e => setWho(e.target.value)} aria-label="Advisor to show">
+        <option value="Whole team">Whole team: every advisor's real data (view only)</option>
         <option value="Test Advisor">Practice mode: made-up families, saves work</option>
         {(me.team || []).map(n => <option key={n} value={n}>{n} (view only)</option>)}</select></div>
       {who === 'Test Advisor' && <div className="bk-line"><span className="muted">Practice families are made up. Nothing is ever texted or emailed, and they never show on the team's lists, reports or the Sheet.</span>

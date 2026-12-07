@@ -114,3 +114,28 @@ def test_reset_replaces_only_practice_families(setter, sample_advisor):
     db.commit()
     w = core.who(db, prog, u, manager=False)
     assert w.view_only and w.name == "Ann"
+
+
+def test_whole_team_test_login_sees_everyone_and_changes_nothing(setter, sample_advisor):
+    from app.models.models import User
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    _live(db, prog)
+    boss_user = db.query(User).filter(User.id == sample_advisor.id).first()
+    boss = core.who(db, prog, _U("owner"), manager=True)
+    logins.set_test_login(db, prog, boss, boss_user, "whole+bk@example.com", "Whole team")
+    db.commit()
+    u = db.query(User).filter(User.email == "whole+bk@example.com").one()
+    w = core.who(db, prog, u, manager=False)
+    assert w.manager and w.view_only and w.name is None
+    assert core.is_view_only(db, u)                                       # every write is refused
+    every = TB.work(db, prog, person=None)
+    assert {a["assigned"] for a in every["appointments"] if a.get("assigned")} >= {"Ann", "Bob"}
+    assert not any(a["family"].startswith("Practice ") for a in every["appointments"])
+    # the router refuses every non-GET for this login before any service runs
+    from fastapi import HTTPException
+    from types import SimpleNamespace as NS
+    from app.routers import restland_bookit_router as RT
+    guard = next(getattr(RT, n) for n in dir(RT) if n.startswith("_view_only"))
+    with pytest.raises(HTTPException) as e:
+        guard(NS(method="POST", url=NS(path="/restland-bookit/appointments/x/ticket")), db, u)
+    assert e.value.status_code == 403
