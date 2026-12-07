@@ -139,3 +139,30 @@ def test_whole_team_test_login_sees_everyone_and_changes_nothing(setter, sample_
     with pytest.raises(HTTPException) as e:
         guard(NS(method="POST", url=NS(path="/restland-bookit/appointments/x/ticket")), db, u)
     assert e.value.status_code == 403
+
+
+
+def test_demo_login_has_no_test_wording_and_still_saves_nothing(setter, sample_advisor):
+    from fastapi import HTTPException
+    from types import SimpleNamespace as NS
+    from app.models.models import User
+    from app.routers import restland_bookit_router as RT
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    _live(db, prog)
+    boss_user = db.query(User).filter(User.id == sample_advisor.id).first()
+    boss = core.who(db, prog, _U("owner"), manager=True)
+    logins.set_test_login(db, prog, boss, boss_user, "demo+bk@example.com", "Whole team")
+    db.commit()
+    u = db.query(User).filter(User.email == "demo+bk@example.com").one()
+    u.full_name = "Mike Simmons (BookIT test)"
+    db.commit()
+    me = core.who(db, prog, u, manager=False).as_dict()
+    assert me["demo"] and me["name"] == "Mike" and "test" not in me["name"].lower()
+    assert core.is_demo(db, u)
+    with pytest.raises(HTTPException) as e:
+        RT._view_only_guard(NS(method="PUT", url=NS(path="/restland-bookit/appointments/x/ticket")), db, u)
+    assert e.value.status_code == 403 and "test" not in str(e.value.detail).lower()
+    # a single-advisor test login keeps its old behaviour
+    logins.set_test_login(db, prog, boss, boss_user, None, "Ann")
+    db.commit()
+    assert not core.is_demo(db, u) and not core.who(db, prog, u, manager=False).as_dict()["demo"]
