@@ -166,3 +166,15 @@ def test_demo_login_has_no_test_wording_and_still_saves_nothing(setter, sample_a
     logins.set_test_login(db, prog, boss, boss_user, None, "Ann")
     db.commit()
     assert not core.is_demo(db, u) and not core.who(db, prog, u, manager=False).as_dict()["demo"]
+
+
+def test_lifetime_counts_every_appointment_including_upcoming(setter, sample_advisor):
+    from app.services.bookit import insights
+    db, org, prog, sheet, appts, mine, other = _team(setter, sample_advisor)
+    from datetime import datetime, timedelta
+    boss = core.who(db, prog, _U("owner"), manager=True)
+    mine.booked_time = datetime.now() + timedelta(days=10)                    # one appointment still ahead
+    db.commit()
+    every = TB.work(db, prog, person=None)["appointments"]
+    assert any(a["date"] > insights.today_ct().isoformat() for a in every)
+    assert insights.performance(db, prog, boss, "lifetime")["metrics"]["assigned_appointments"] == len(every)
