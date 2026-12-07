@@ -59,7 +59,9 @@ def window(name: Optional[str], start: Optional[str] = None, end: Optional[str] 
     if name == "ytd":
         return t.replace(month=1, day=1), t, "Year to date"
     if name == "lifetime":
-        return date(2000, 1, 1), t, "Lifetime"
+        # Owner, Dec 6: Lifetime means every appointment there ever was,
+        # including the ones still ahead (not only those up to today).
+        return date(2000, 1, 1), date(2100, 12, 31), "Lifetime"
     if name == "custom" and start and end:
         try:
             s, e = date.fromisoformat(start), date.fromisoformat(end)
