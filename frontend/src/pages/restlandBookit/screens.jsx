@@ -1313,7 +1313,7 @@ export function Evo6({ kind = 'evo6' }) {
   const T = d.totals
   return (
     <div>
-      {d.view_only && <p className="bk-note">Read-only preview: you can open existing networks. Starting a Family Circle is turned off here.</p>}
+      {d.view_only && !me.me.demo && <p className="bk-note">Read-only preview: you can open existing networks. Starting a Family Circle is turned off here.</p>}
       <div className="bk-metrics compact">
         <Kpi l="Completed reviews" v={num(T.reviews)} /><Kpi l="Family networks" v={num(T.networks)} />
         <Kpi l="Contacts collected" v={num(T.collected)} /><Kpi l="Eligible contacts" v={num(T.eligible)} s={num(T.booked) + ' booked'} />
@@ -1330,7 +1330,7 @@ export function Evo6({ kind = 'evo6' }) {
               <td data-l="Network">{r.network ? <>{label(r.network.status)}<div className="sub">{num(r.network.collected)} contacts · {num(r.network.eligible)} eligible · {num(r.network.booked)} booked</div></> : <span className="muted">Not started</span>}</td>
               <td className="act">{r.network ? <button className="bk-btn sm" onClick={() => setPick(r.network.id)}>View network</button>
                 : r.can_start ? <button className="bk-btn sm pri" disabled={busy === r.appointment_id} onClick={() => start(r.lead_id, r.appointment_id)}>{busy === r.appointment_id ? 'Starting…' : 'Start Family Circle'}</button>
-                  : <span className="faint">{d.view_only ? 'Not started · preview' : 'Not started'}</span>}</td></tr>)}</tbody></table></div>}
+                  : <span className="faint">{d.view_only && !me.me.demo ? 'Not started · preview' : 'Not started'}</span>}</td></tr>)}</tbody></table></div>}
       </section>
     </div>
   )
@@ -2138,6 +2138,7 @@ export function Audit() {
 }
 
 export function Settings() {
+  const { me } = useBk()
   const [d] = useData(R + '/settings')
   if (!d) return <div className="bk-card"><Skeleton /></div>
   return (<div className="bk-grid"><div className="bk-card"><h2>BookIT status</h2>
@@ -2146,7 +2147,7 @@ export function Settings() {
     <div className="bk-card"><h2>Campaign templates</h2>
       <p>Family Circle: <b>{d.campaigns?.evo6?.approved ? 'approved' : 'not approved yet'}</b> · Aftercare Circle: <b>{d.campaigns?.add?.approved ? 'approved' : 'not approved yet'}</b></p>
       <p className="faint">No contact is enrolled until the matching template is approved. Nothing has been sent from BookIT.</p></div>
-    <FamilyMessages /><PreviewAccess /><TestLogin /><CoachSettings /></div>)
+    <FamilyMessages />{!me.me.demo && <PreviewAccess />}{!me.me.demo && <TestLogin />}<CoachSettings /></div>)
 }
 
 // Family messages (Dec 5 add-on): both switches start OFF. The preview shows

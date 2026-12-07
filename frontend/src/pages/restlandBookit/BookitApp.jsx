@@ -76,7 +76,9 @@ export default function BookitApp() {
 
   useRestlandBrand('Restland BookIT')
   useEffect(() => {
-    api.get('/restland-bookit/me').then(setMe).catch(e => setErr(e.message || 'BookIT could not be opened.'))
+    // Demo login (Dec 6): every screen and button works for clicking through;
+    // the server still refuses any save. No test wording on screen.
+    api.get('/restland-bookit/me').then(x => setMe(x && x.me && x.me.demo ? { ...x, me: { ...x.me, view_only: false } } : x)).catch(e => setErr(e.message || 'BookIT could not be opened.'))
   }, [])
   // polling fallback: refresh visible data every 30s; mark stale if it fails
   useEffect(() => {
@@ -124,7 +126,7 @@ export default function BookitApp() {
             <i />{fresh.ok ? (fresh.at ? 'Updated ' + fresh.at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Loading') : 'Reconnecting…'}
           </span>
           <button className="bk-iconbtn" onClick={() => go('notifications')} aria-label="Notifications"><Icon name="bell" />{unread > 0 && <span className="dot" />}</button>
-          <span className="bk-top-who">{supervisor ? (me.me.name || '') + ' · Supervisor' : me?.me?.view_only ? 'Test login · viewing ' + (me.me.name || '')
+          <span className="bk-top-who">{supervisor ? (me.me.name || '') + ' · Supervisor' : me?.me?.demo ? (me.me.name || '') : me?.me?.view_only ? 'Test login · viewing ' + (me.me.name || '')
             : (me?.me?.name || '') + (me && !me.live_for_team ? ' · Owner preview' : '')}</span>
         </header>
         <aside className="bk-rail" aria-label="BookIT navigation">

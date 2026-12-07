@@ -35,6 +35,8 @@ def _view_only_guard(request: Request, db: Session = Depends(get_db), user: User
         if core.supervisor_code(db, user):
             raise HTTPException(status_code=403, detail="Supervisors can see everything and move appointments "
                                                         "(Hand off). Other changes are made by the advisor.")
+        if core.is_demo(db, user):
+            raise HTTPException(status_code=403, detail="Saving is turned off on this account. Nothing was changed.")
         raise HTTPException(status_code=403, detail="This is the test login - it shows the advisor's side but can't change anything.")
 
 

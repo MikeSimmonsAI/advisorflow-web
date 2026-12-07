@@ -15,6 +15,7 @@ AUTHORIZATION (docs/restland-bookit/permissions.md)
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import List, Any, Dict, Iterable, Optional
 
@@ -75,7 +76,12 @@ class Who:
                 or any(n in self.team for n in names))
 
     def as_dict(self) -> Dict[str, Any]:
-        return {"name": self.name or self.user_name, "manager": self.manager, "view_only": self.view_only,
+        demo = bool(getattr(self, "demo", False))
+        name = self.name or self.user_name
+        if demo and name:
+            name = re.sub(r"\s*\((?:BookIT )?test\)\s*$", "", name, flags=re.I).strip() or name
+            name = name.split()[0] if name.split() else name          # owner, Dec 6: just "Mike" at the top
+        return {"name": name, "manager": self.manager, "view_only": self.view_only, "demo": demo,
                 "supervisor": self.supervisor, "team": self.team if self.supervisor else None}
 
 
@@ -131,7 +137,9 @@ def who(db: Session, prog, user, manager: bool) -> Who:
         if test["mirrors"] == WHOLE_TEAM:
             # Owner, Dec 6: the demo login sees every advisor's real work in one
             # place, the way management does - and still changes nothing.
-            return Who(user, True, None, m.id, view_only=True)
+            w = Who(user, True, None, m.id, view_only=True)
+            w.demo = True
+            return w
         return Who(user, False, test["mirrors"], m.id, view_only=True)
     sup = supervisor_of(prog, user)
     if sup is not None:
@@ -190,6 +198,21 @@ def supervisor_of(prog, user):
         if s.get("user_id") and s.get("user_id") == getattr(user, "id", None):
             return code, s
     return None
+
+
+def is_demo(db: Session, user) -> bool:
+    """The owner's demo login set to the whole team (Dec 6)."""
+    from app.models.program_models import OutreachProgram as P, ProgramTeamMember as M
+    from app.models.sales_models import Membership
+    orgs = {o for (o,) in db.query(M.organization_id).filter(M.user_id == user.id).all()}
+    orgs |= {o for (o,) in db.query(Membership.scope_id).filter(Membership.user_id == user.id,
+                                                                 Membership.is_active.is_(True)).all()}
+    for org in orgs:
+        prog = db.query(P).filter(P.organization_id == org).first()
+        t = (cfg(prog).get("test_login") or {}) if prog is not None else {}
+        if t.get("user_id") == user.id and t.get("mirrors") == WHOLE_TEAM:
+            return True
+    return False
 
 
 def is_view_only(db: Session, user) -> bool:
