@@ -1454,6 +1454,10 @@ class SuppressionSource(str, enum.Enum):
     # provider-owned suppression list is exactly the failure mode this avoids:
     # Twilio saying DNC while Retell keeps dialling.
     VOICE_OPT_OUT = "voice_opt_out"
+    # The carrier says the number does not exist (Twilio 30005). Owner
+    # decision, Dec 7 2026: stop texting it and keep it on the do-not-contact
+    # list for now. Removing the entry puts the number back in play.
+    NUMBER_NOT_FOUND = "number_not_found"
 
 
 class SuppressionEntry(Base):

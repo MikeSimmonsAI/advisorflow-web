@@ -8,7 +8,12 @@ already made and change only the one #482 asks for:
   21614  hold_for_review     Twilio says "not a mobile number" (same as above).
   30003  continue_schedule   phone off / no signal - the next text goes on its
                              normal day (owner decision, Oct 16).
-  30005  continue_schedule   unknown / inactive right now - same (Oct 16).
+  30005  suppress_number     the carrier says the number does not exist.
+                             Owner decision, Dec 7 2026 (was continue_schedule,
+                             Oct 16): no more texts or calls to that number; it
+                             goes on the do-not-contact list "for now". Email is
+                             a separate channel and keeps going. Deleting the
+                             suppression entry puts the number back in play.
   30007  investigate         the carrier filtered the CONTENT or sender: an
                              investigation of our message (Twilio ticket
                              #29953372), not a fault in the family's phone.
@@ -30,10 +35,11 @@ TEMPORARY_HOLD = "temporary_hold"
 CONTINUE_SCHEDULE = "continue_schedule"
 INVESTIGATE = "investigate"
 RECORD = "record"
-ACTIONS = (HOLD_FOR_REVIEW, TEMPORARY_HOLD, CONTINUE_SCHEDULE, INVESTIGATE, RECORD)
+SUPPRESS_NUMBER = "suppress_number"
+ACTIONS = (HOLD_FOR_REVIEW, TEMPORARY_HOLD, CONTINUE_SCHEDULE, INVESTIGATE, RECORD, SUPPRESS_NUMBER)
 HOLD_ACTIONS = (HOLD_FOR_REVIEW, TEMPORARY_HOLD)
 
-DEFAULT_VERSION = "default-2026-11-03"
+DEFAULT_VERSION = "default-2026-12-07"
 DEFAULT_RULES: Dict[str, Dict] = {
     "30006": {"action": HOLD_FOR_REVIEW,
               "label": "Carrier could not deliver to this number (landline or unreachable carrier)",
@@ -44,9 +50,10 @@ DEFAULT_RULES: Dict[str, Dict] = {
     "30003": {"action": CONTINUE_SCHEDULE,
               "label": "Phone off, no signal or out of area",
               "note": "The next text goes on its normal day. The failed text is not resent."},
-    "30005": {"action": CONTINUE_SCHEDULE,
-              "label": "Number unknown or not active right now",
-              "note": "The next text goes on its normal day. The failed text is not resent."},
+    "30005": {"action": SUPPRESS_NUMBER,
+              "label": "Carrier says this number does not exist",
+              "note": "No more texts or calls to this number - it is on the do-not-contact list "
+                      "for now (owner, Dec 7 2026). Email keeps going."},
     "30007": {"action": INVESTIGATE,
               "label": "Carrier filtered the message",
               "note": "A content or sender problem to investigate (Twilio ticket #29953372), "

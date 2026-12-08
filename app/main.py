@@ -2490,6 +2490,20 @@ async def _program_sla_loop():
                         except Exception as exc:                 # noqa: BLE001
                             db.rollback()
                             _logger.error("campaign setup error: %s", exc, exc_info=True)
+                        # Dec 7 2026: numbers the carrier says do not exist
+                        # (30005) go on the do-not-contact list for now - also
+                        # the ones that failed before the rule. Idempotent.
+                        try:
+                            from app.services.programs import email_touches as _et_dead
+                            from app.services import sms_recovery as _rec_dead
+                            from datetime import timedelta as _td_dead
+                            if _et_dead.pass_due(key="dead_numbers", every=_td_dead(hours=6)):
+                                _n_dead = _rec_dead.backfill_dead_numbers(db)
+                                if _n_dead.get("suppressed"):
+                                    out["dead_numbers_suppressed"] = _n_dead["suppressed"]
+                        except Exception as exc:                 # noqa: BLE001
+                            db.rollback()
+                            _logger.error("dead-number backfill error: %s", exc, exc_info=True)
                         # #378 appointment-first copy: replaces ONLY the exact
                         # pre-#378 wording (edited copy is kept). Idempotent;
                         # after the first pass it changes nothing.
