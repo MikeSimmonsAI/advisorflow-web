@@ -260,9 +260,11 @@ def test_five_texts_four_emails_on_the_approved_days(rl):
     assert campaigns.activation_blocker(fam, db) is None and fam.is_active is False
     assert campaigns.copy_problems(fam) == []
     assert campaigns.email_for(fam, 5) is None                                   # the old 5th draft email is cleared
-    assert "{tomorrow_offer}" in campaigns.sms_for(fam, 1) and "45 minutes" in campaigns.sms_for(fam, 3) \
-        and "come to you" in campaigns.sms_for(fam, 3)          # Nov 15 wording: office first, home if needed
-    assert "Permission to Access form" in campaigns.sms_for(fam, 4)
+    # Owner, Dec 7: one text each - texts 1, 3, 5 carry the family's link,
+    # 2 and 4 the short two-time offer; office first, home if needed.
+    assert "{booking_link}" in campaigns.sms_for(fam, 1) and "{short_offer}" in campaigns.sms_for(fam, 2)
+    assert "45 min" in campaigns.sms_for(fam, 3) and "come to you" in campaigns.sms_for(fam, 3)
+    assert "access form" in campaigns.sms_for(fam, 4)
     # Other campaigns keep the runner's usual gap.
     assert campaigns.email_steps("central_alabama_ms")[1][1] == 4
 
@@ -273,13 +275,16 @@ def test_rendered_texts_fit_and_name_mike_and_restland(rl):
               "primary_contact_name": "Mike Simmons",
               "location_name": "Restland Cemetery and Funeral Home",
               "booking_line": "Pick a time that works for you: https://restland.evosyspro.live/k7q2x",
+              "booking_link": "https://restland.evosyspro.live/k7q2x",
+              "short_offer": "Wednesday at 10:30am or 2:30pm?",
               "time_offer": ("I have Tuesday, Nov 17 at 10:00 AM or Wednesday, Nov 18 at 11:30 AM open at our "
                              "office. Would either of those work?")}
-    for copy in (F.SMS, F.RETURN_SMS):
+    for copy, most in ((F.SMS, 1), (F.RETURN_SMS, 3)):
         for n, t in copy.items():
             out = t.format(**fields)
-            # Nov 15: text 1 is the owner's own wording (3 segments); none longer.
-            assert F.segments(out)["segments"] <= 3, (n, len(out))
+            # Owner, Dec 7: every first-round text is ONE text; the return
+            # round keeps its Nov 15 limit of 3.
+            assert F.segments(out)["segments"] <= most, (n, len(out))
             # Text 1 is the owner's "This is Mike with Restland..." (the sign-off
             # with his full name is added at send); the rest name him in full.
             # Owner, Nov 17: every text is from "Mike" at Restland (the sign-off

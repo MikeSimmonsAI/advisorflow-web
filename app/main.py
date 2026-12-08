@@ -2490,6 +2490,19 @@ async def _program_sla_loop():
                         except Exception as exc:                 # noqa: BLE001
                             db.rollback()
                             _logger.error("campaign setup error: %s", exc, exc_info=True)
+                        # Dec 7 2026: Restland File Review texts, ONE text each
+                        # (exact old wording only; edited copy is kept). Idempotent.
+                        try:
+                            from app.services.programs import email_touches as _et_one
+                            from app.services.programs import restland_one_text as _one
+                            from datetime import timedelta as _td_one
+                            if _et_one.pass_due(key="restland_one_text", every=_td_one(days=3650)):
+                                _r_one = _one.apply(db)
+                                if _r_one.get("changed"):
+                                    out["restland_one_text"] = _r_one["changed"]
+                        except Exception as exc:                 # noqa: BLE001
+                            db.rollback()
+                            _logger.error("restland one-text copy error: %s", exc, exc_info=True)
                         # Dec 7 2026: numbers the carrier says do not exist
                         # (30005) go on the do-not-contact list for now - also
                         # the ones that failed before the rule. Idempotent.
