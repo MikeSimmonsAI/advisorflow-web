@@ -70,7 +70,7 @@ def test_the_same_receipt_twice_changes_nothing(client, db_session, sample_org, 
     assert db_session.query(SmsRecoveryEvent).filter_by(lead_id=lead.id, kind="opened").count() == 1
 
 
-@pytest.mark.parametrize("code", ["30003", "30005", "30007"])
+@pytest.mark.parametrize("code", ["30003", "30007"])     # 30005: tests/test_sms_dead_numbers.py
 def test_other_codes_keep_their_own_rules_and_hold_nobody(client, db_session, sample_org, sample_advisor, code):
     lead = _lead(db_session, sample_org, sample_advisor, phone="1214555410%s" % code[-1])
     _msg(db_session, lead, sample_advisor, status="sent", code=None, sid="SM" + code)

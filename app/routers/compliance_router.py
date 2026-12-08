@@ -126,7 +126,9 @@ def _build_stats(db: Session, organization_id: str) -> SuppressionStats:
     by = {src: n for src, n in rows}
     manual = int(by.get(SuppressionSource.MANUAL, 0))
     reply_stop = int(by.get(SuppressionSource.REPLY_STOP, 0))
-    return SuppressionStats(total=manual + reply_stop, manual=manual, reply_stop=reply_stop)
+    # The total counts every kind on the list (voice opt-outs, advisor
+    # flags, numbers that do not exist), not only the two broken out here.
+    return SuppressionStats(total=int(sum(by.values())), manual=manual, reply_stop=reply_stop)
 
 
 @router.get("/suppression-list", response_model=SuppressionListResponse)

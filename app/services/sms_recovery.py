@@ -3,7 +3,12 @@
 THE RULES THIS MODULE KEEPS
 ---------------------------
 1. A carrier failure is never turned into STOP / DNC / an opt-out, and never
-   written as a line type. It opens (or adds to) a HOLD on this family's
+   written as a line type. ONE EXCEPTION, the owner's decision of Dec 7 2026:
+   a code whose policy action is `suppress_number` (30005 by default - the
+   carrier says the number does not exist) puts that phone number on the
+   do-not-contact list "for now" (suppression source NUMBER_NOT_FOUND). That
+   stops texts and calls to it; email is untouched. Deleting the entry from
+   the suppression list puts the number back in play. It opens (or adds to) a HOLD on this family's
    texts, with the provider's code, status, message SID and time, and the
    policy version that decided it (app/services/sms_recovery_policy.py).
 2. While a hold is open no automated text goes to the family by any path:
@@ -117,6 +122,10 @@ def record_failure(db: Session, msg, *, source: str) -> Optional[SmsRecoveryItem
     org = lead.organization_id
     version, rules = P.effective(db, org)
     rule = P.rule_for(rules, code)
+    if rule["action"] == P.SUPPRESS_NUMBER:
+        # Before the dedupe below on purpose: a failure recorded before this
+        # rule existed still gets its number put on the list (idempotent).
+        suppress_dead_number(db, lead, msg, code, version, source)
     first = _event(db, org, lead.id, "failure", message=msg, code=code,
                    detail={"status": msg.delivery_status, "action": rule["action"], "policy": version,
                            "source": source, "at": msg.sent_at},
@@ -131,6 +140,66 @@ def record_failure(db: Session, msg, *, source: str) -> Optional[SmsRecoveryItem
     if rule["action"] not in P.HOLD_ACTIONS or opted_out(db, lead):
         return None                         # a STOP/DNC needs no hold; others keep their schedule
     return _open_hold(db, lead, msg, code, rule, version, source)
+
+
+def suppress_dead_number(db: Session, lead, msg, code, version, source) -> bool:
+    """The carrier says this number does not exist: put it on the
+    do-not-contact list for now. Idempotent - an existing entry (a STOP, a
+    manual block, or this rule run before) is left exactly as it is. True
+    only when a new entry was written. Never raises."""
+    from app.models.models import SuppressionSource
+    from app.services.compliance_service import add_suppression_entry, is_phone_suppressed, usable_us_phone
+    try:
+        phone = usable_us_phone(lead.phone or "")
+        if phone is None or is_phone_suppressed(db, lead.organization_id, phone):
+            return False
+        # The one write path into the suppression list (it commits).
+        add_suppression_entry(
+            db, lead.organization_id, phone,
+            "Carrier says this number does not exist (Twilio %s). Do not contact for now."
+            % (code or "30005"),
+            source=SuppressionSource.NUMBER_NOT_FOUND)
+        _event(db, lead.organization_id, lead.id, "suppressed", message=msg, code=code,
+               detail={"policy": version, "source": source, "list": "do-not-contact (for now)"},
+               dedupe="suppressed:%s" % lead.id)
+        return True
+    except Exception:                                    # noqa: BLE001 - never breaks a receipt
+        log.exception("could not suppress dead number for lead %s", getattr(lead, "id", None))
+        return False
+
+
+def backfill_dead_numbers(db: Session) -> Dict:
+    """One sweep over every workspace: each family whose texts came back with
+    a `suppress_number` code (30005 by default) gets that number on the
+    do-not-contact list. Idempotent and cheap after the first run. Sends
+    nothing."""
+    from sqlalchemy import func
+    from app.models.models import Lead, Message
+    out = {"suppressed": 0}
+    rows = (db.query(Message.id, Message.lead_id, Lead.organization_id)
+            .join(Lead, Lead.id == Message.lead_id)
+            .filter(Message.error_code.isnot(None),
+                    func.lower(Message.delivery_status).in_(FAILED_STATUSES))
+            .order_by(Message.sent_at.desc()).all())
+    seen = set()
+    rules_by_org = {}
+    for mid, lid, org in rows:
+        if lid in seen or not org:
+            continue
+        if org not in rules_by_org:
+            rules_by_org[org] = P.effective(db, org)
+        version, rules = rules_by_org[org]
+        msg = db.query(Message).filter(Message.id == mid).first()
+        if msg is None or P.rule_for(rules, msg.error_code)["action"] != P.SUPPRESS_NUMBER:
+            continue
+        seen.add(lid)
+        lead = _lead(db, lid)
+        if lead is not None and suppress_dead_number(db, lead, msg, str(msg.error_code), version, "backfill"):
+            out["suppressed"] += 1
+    db.commit()
+    if out["suppressed"]:
+        log.warning("dead-number backfill: %s", out)
+    return out
 
 
 def _open_hold(db: Session, lead, msg, code, rule, version, source) -> SmsRecoveryItem:

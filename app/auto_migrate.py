@@ -1954,6 +1954,8 @@ ENUM_VALUES_TO_ADD = [
     # the provenance differs. Postgres needs the enum value to exist before a
     # row can carry it, so this must be here rather than implied by the model.
     ("suppressionsource", "VOICE_OPT_OUT"),
+    # Twilio 30005 "number does not exist" -> do-not-contact for now (Dec 7 2026).
+    ("suppressionsource", "NUMBER_NOT_FOUND"),
     ("notificationtype", "REPLY_RECEIVED"),
     ("notificationtype", "WHOLESALE_INQUIRY"),
     ("notificationtype", "DEMO_REQUEST"),
