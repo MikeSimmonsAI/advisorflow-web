@@ -260,14 +260,15 @@ def _campaign_notes(db, lead):
 
 
 def _appointment_ways(db, lead) -> List[str]:
+    names = {"location": "a visit at the location", "home": "a visit at the family's home",
+             "phone": "a phone appointment"}
     try:
-        from app.services.programs import identity
-        prof = identity.location_profile_for_lead(db, lead)
-        names = {"location": "a visit at the location", "home": "a visit at the family's home",
-                 "phone": "a phone appointment"}
-        return [names[w] for w in identity.appointment_ways(prof)]
+        bs = _location_settings(db, lead)
+        ways = ["location"] + (["home"] if bs.get("home_visits") else []) \
+            + (["phone"] if bs.get("offer_phone_alternative") else [])
+        return [names[w] for w in ways]
     except Exception:                                    # noqa: BLE001
-        return ["a visit at the location"]
+        return [names["location"]]
 
 
 GUIDE_AT_VISIT_ORGS = {"01fed629-9a95-412b-895a-c8b09f37a98c"}   # Restland (owner, Nov 27)
@@ -652,30 +653,44 @@ def what_was_declined(body: str, last_outbound: str, times_on_table: bool) -> Op
     return None
 
 
+# Owner decisions that the reply AI must follow even where the location's saved
+# settings are empty. Restland (Nov 7, Nov 15): in person at Restland first, a
+# home visit if they can't come in. Replies only - outgoing campaign wording is
+# not changed by this.
+REPLY_SETTING_DEFAULTS = {"01fed629-9a95-412b-895a-c8b09f37a98c": {"home_visits": True}}
+
+
 def _location_settings(db, lead) -> Dict:
+    base = dict(REPLY_SETTING_DEFAULTS.get(getattr(lead, "organization_id", None)) or {})
     try:
         from app.services.programs import identity
         prof = identity.location_profile_for_lead(db, lead)
         bs = getattr(prof, "brand_settings", None) if prof is not None else None
         if isinstance(bs, str):
             bs = json.loads(bs or "{}")
-        return bs if isinstance(bs, dict) else {}
+        base.update(bs if isinstance(bs, dict) else {})
     except Exception:                                    # noqa: BLE001
-        return {}
+        pass
+    return base
 
 
-def alternative_for(db, lead, conv, declined: Optional[str]) -> str:
+def alternative_for(db, lead, conv, declined: Optional[str], body: str = "") -> str:
     """The ONE alternative this location really offers, in order: a visit at
     the family's home (only when the location's own setting "home_visits" is
     on - the printed-guide delivery flag is NOT a home-appointment
     permission), a phone appointment (setting "offer_phone_alternative"), the
     planning guide if they don't have it yet, else none."""
     bs = _location_settings(db, lead)
+    if _CANT_COME_IN.search(body or "") and _LIVES_AWAY.search(body or ""):
+        # Owner, Nov 24: they live away (out of state, far away) - a home visit
+        # can't reach them either, so a call at a real time.
+        return ALT_PHONE
     if bs.get("home_visits") and declined != DECLINED_HOME:
         return ALT_HOME
     if bs.get("offer_phone_alternative"):
         return ALT_PHONE
-    if conv is not None and not _guide_sent(db, conv):
+    if conv is not None and not _guide_sent(db, conv) and not guide_only_at_visit(lead):
+        # Restland hands the guide over at the visit - never offer to send it.
         return ALT_GUIDE
     return ALT_NONE
 
@@ -685,7 +700,7 @@ def decline_context(db, lead, conv, body: str) -> Dict:
     mem = memory_of(conv) if conv is not None else {}
     declined = what_was_declined(body, _last_outbound(db, lead), bool(conv is not None and A.offered(conv)))
     already = mem.get("alternative_offered")
-    alt = alternative_for(db, lead, conv, declined) if declined in (DECLINED_VENUE, CANT_GET_THERE, DECLINED_HOME) \
+    alt = alternative_for(db, lead, conv, declined, body) if declined in (DECLINED_VENUE, CANT_GET_THERE, DECLINED_HOME) \
         else ALT_NONE
     home_ok = bool(_location_settings(db, lead).get("home_visits"))
     b = _plain(body)
@@ -1065,6 +1080,10 @@ _CANT_COME_IN = re.compile(r"\b(out of (town|state|the country)|live (pretty |re
                            r"not in (texas|dallas|town|the area)|don'?t live (in|near|around) (dallas|texas|the area|town)|"
                            r"another state|can'?t (travel|make it in|come in)|live in (another|a different) (state|city))",
                            re.I)
+# Lives away - unlike "I can't get there" (no ride), a home visit can't reach them.
+_LIVES_AWAY = re.compile(r"\b(out of (town|state|the country)|live (pretty |really |too |very )?far|far away|"
+                         r"not in (texas|dallas|town|the area)|don'?t live (in|near|around)|another state|"
+                         r"live in (another|a different) (state|city))", re.I)
 _WANTS_PHONE = re.compile(r"\b(phone call|by phone|over the phone|call me|a call\b|phone instead|video call|zoom|facetime|face time)", re.I)
 
 

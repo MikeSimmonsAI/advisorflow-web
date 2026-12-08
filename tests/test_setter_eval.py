@@ -247,3 +247,37 @@ def test_practice_check_runs_for_sci_and_restland(monkeypatch):
     from datetime import datetime
     out = P.run_if_due(None, now=datetime(2026, 12, 9, 12, 5))      # 6:05 AM Central
     assert ran == ["sci-org", RESTLAND_ORG_ID] and out[RESTLAND_ORG_ID] == {"ran": 12}
+
+
+# ── Dec 8 Restland practice check: can't come in ────────────────────────────
+def test_restland_cant_come_in_gets_a_home_visit_or_a_call_never_the_guide(monkeypatch):
+    """First Restland run: "I can't get there" and "I live out of state" were
+    both offered the guide (which Restland hands over at the visit), so they
+    sat with a person. Owner: home visit if they can't come in (Nov 7/15); a
+    call if they live away (Nov 24)."""
+    from app.services.programs import ai_setter
+    from app.services.programs.booking_policy import RESTLAND_ORG_ID
+
+    class Lead:
+        organization_id = RESTLAND_ORG_ID
+    monkeypatch.setattr(ai_setter, "_guide_sent", lambda db, conv: False)
+    from app.services.programs import identity
+    monkeypatch.setattr(identity, "location_profile_for_lead", lambda db, lead: None)
+    L, C = Lead(), object()
+    assert ai_setter.alternative_for(None, L, C, ai_setter.CANT_GET_THERE, "I can't get there") == ai_setter.ALT_HOME
+    assert ai_setter.alternative_for(None, L, C, ai_setter.CANT_GET_THERE,
+                                     "I live out of state now so I can't come in") == ai_setter.ALT_PHONE
+    # Home visit declined, no phone setting: nothing - and never the guide.
+    assert ai_setter.alternative_for(None, L, C, ai_setter.DECLINED_HOME, "no, not at my house") == ai_setter.ALT_NONE
+    assert "a visit at the family's home" in ai_setter._appointment_ways(None, L)
+
+
+def test_other_programs_keep_their_own_location_settings(monkeypatch):
+    from app.services.programs import ai_setter, identity
+
+    class Lead:
+        organization_id = "some-sci-org"
+    monkeypatch.setattr(ai_setter, "_guide_sent", lambda db, conv: False)
+    monkeypatch.setattr(identity, "location_profile_for_lead", lambda db, lead: None)
+    assert ai_setter._location_settings(None, Lead()) == {}
+    assert ai_setter.alternative_for(None, Lead(), object(), ai_setter.CANT_GET_THERE, "I can't get there") == ai_setter.ALT_GUIDE
