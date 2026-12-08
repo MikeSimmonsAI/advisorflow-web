@@ -591,14 +591,26 @@ def _day_word(d: date_cls, today: date_cls) -> str:
     return d.strftime("%A") if d - today <= timedelta(days=6) else d.strftime("%A, %b %-d")
 
 
+SHORT_ASK = "What day works for you?"
+
+
+def _short_clock(t: datetime) -> str:
+    """10am, 1pm, 2:30pm - the one-text form (owner, Dec 7)."""
+    return (t.strftime("%-I%p") if t.minute == 0 else t.strftime("%-I:%M%p")).lower()
+
+
 def tomorrow_offer(db: Session, advisor, policy: Dict, channel: str = "sms", *,
-                   now_local: Optional[datetime] = None, busy_reader=None, seed: Optional[str] = None) -> str:
+                   now_local: Optional[datetime] = None, busy_reader=None, seed: Optional[str] = None,
+                   short: bool = False) -> str:
     """Owner, Nov 17 (Restland File Review): "What time tomorrow works best
     for you, 10:00 AM or 2:30 PM?" - two times really open TOMORROW (read from
     the calendar at send time, failing closed), spread across the day. A full
     tomorrow names the next day with two openings ("What time Thursday ...").
-    Never a time it could not verify."""
-    ask = "What day and time work best for you to come in?"
+    Never a time it could not verify.
+
+    short=True (owner, Dec 7 - every text fits in ONE text): the same two
+    verified times as "Friday at 10am or 1pm?" / "Tomorrow at 10am or 2:30pm?"."""
+    ask = SHORT_ASK if short else "What day and time work best for you to come in?"
     if advisor is None or not policy:
         return ask
     now_local = now_local or _today_central()
@@ -622,6 +634,9 @@ def tomorrow_offer(db: Session, advisor, policy: Dict, channel: str = "sms", *,
     if pick is None:
         return ask
     i, a, b = pick
+    if short:
+        day = _day_word(days[i][0], today)
+        return "%s%s at %s or %s?" % (day[:1].upper(), day[1:], _short_clock(a), _short_clock(b))
     return "What time %s works best for you, %s or %s?" % (_day_word(days[i][0], today), _clock(a), _clock(b))
 
 

@@ -63,30 +63,12 @@ _SIG = "{primary_contact_name}\n{location_name}\n13005 Greenville Ave, Dallas, T
 # Guide if they haven't received one. In-person at Restland first; at their
 # home if they can't come in. Never virtual. {time_offer} names two times the
 # calendar really has open, or asks what day works when it can't verify any.
-SMS = {
-    # Owner, Nov 17: THE File Review opening - his words, aimed at getting a
-    # reply (good, bad or ugly). {full_name} stands in for "Mr./Mrs. ___" (the
-    # file holds no title); {tomorrow_offer} asks "What time tomorrow works
-    # best for you, X or Y?" with two times really open.
-    1: ("Hi {full_name}, this is Mike with Restland Cemetery and Funeral Home. The reason for my text is that we "
-        "have a few things that must be taken care of with every family here at Restland. We need to review your "
-        "file, get you your Personal Planning Guide and have you fill out your Permission to Access form. "
-        "{tomorrow_offer} Reply STOP to opt out."),
-    # Owner, Nov 17: every follow-up keeps the opening's voice and goal - the
-    # three things every Restland family takes care of, and a time tomorrow.
-    2: ("Hi {full_name}, it's Mike with Restland again. We still need to get your file reviewed, get you your "
-        "Personal Planning Guide and have you fill out your Permission to Access form. {tomorrow_offer} "
-        "Reply STOP to opt out."),
-    3: ("{full_name}, this is Mike at Restland. It takes about 45 minutes at our office on Greenville Ave to "
-        "review your file, get you your Personal Planning Guide and fill out your Permission to Access form. "
-        "If coming in is hard, I'll come to you. {tomorrow_offer} Reply STOP to opt out."),
-    4: ("Hi {full_name}, Mike at Restland. These are things we take care of with every family here, and I "
-        "still need to get yours done: your file review, your Personal Planning Guide and your Permission to "
-        "Access form. {tomorrow_offer} Reply STOP to opt out."),
-    5: ("Hi {full_name}, it's Mike at Restland. I still need to take care of your file with you, get you your "
-        "Personal Planning Guide and your Permission to Access form. {tomorrow_offer} If another day is "
-        "better, just reply with it. Reply STOP to opt out."),
-}
+# Owner, Dec 7 2026: every File Review text fits in ONE text (Twilio bills
+# each 160 characters as a separate text). The Nov 17 wording ran about 390
+# characters - 3 billed texts each. The approved one-text copy lives in
+# restland_one_text.NEW; it is the code draft here too.
+from app.services.programs.restland_one_text import NEW as _ONE_TEXT
+SMS = dict(_ONE_TEXT)
 
 EMAIL = {
     # Owner, Nov 17: the same opening as the first text, laid out for email.
@@ -261,6 +243,7 @@ def forecast(sample_link: str, *, new_per_day=(5, 10, 15, 25), email_share: floa
          # counts are measured on what really goes out.
          "full_name": "%s Whitfield-Henderson" % first_name,
          "tomorrow_offer": "What time Wednesday works best for you, 10:00 AM or 2:30 PM?",
+         "short_offer": "Wednesday at 10:30am or 2:30pm?",
          "time_offer": ("I have Wednesday, Nov 18 at 10:00 AM or Thursday, Nov 19 at 2:30 PM open at our office. "
                         "Would either of those work?")}
     rows_t = []

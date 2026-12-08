@@ -2064,6 +2064,7 @@ def _own_copy_preview(db: Session, prog, f: CampaignFamily, prof: LocationProfil
     _who = _NS(id=(rec.lead_id if rec else None), organization_id=prog.organization_id)
     offers = {"time_offer": identity.time_offer_for(db, _who, "sms"),
               "tomorrow_offer": identity.tomorrow_offer_for(db, _who, "sms")}
+    _short_offer = identity.tomorrow_offer_for(db, _who, "sms", short=True)
     r = _et.render_touch(db, prog, f, prof, who, "first",
                          booking_url="(their own booking link)", last_name=last,
                          time_offer=offers["time_offer"], tomorrow_offer=offers["tomorrow_offer"])
@@ -2072,7 +2073,9 @@ def _own_copy_preview(db: Session, prog, f: CampaignFamily, prof: LocationProfil
     fields = identity.location_fields(db, prog, prof, who,
                                       prog.reply_instructions_sms or "", f.key, last_name=last)
     fields.update(offers)
+    fields["short_offer"] = _short_offer
     fields["booking_line"] = "Pick a time that works for you: (their own booking link)"
+    fields["booking_link"] = "(their own booking link)"
     from types import SimpleNamespace
     from app.services import sms_programs as _sp
     try:

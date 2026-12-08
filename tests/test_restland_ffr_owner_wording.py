@@ -52,15 +52,13 @@ def test_the_greeting_uses_the_familys_full_name():
 
 
 def test_the_opening_text_is_the_owners_words():
-    t = I.render(F.SMS[1], {"full_name": "Andra Bogdan",
-                            "tomorrow_offer": "What time tomorrow works best for you, 10:00 AM or 2:30 PM?"})
-    assert t.startswith("Hi Andra Bogdan, this is Mike with Restland Cemetery and Funeral Home.")
-    assert "we have a few things that must be taken care of with every family here at Restland" in t
-    assert "review your file, get you your Personal Planning Guide and have you fill out your Permission " \
-           "to Access form" in t
-    assert "What time tomorrow works best for you, 10:00 AM or 2:30 PM?" in t
+    # Owner, Dec 7 2026: one text - "Mike Simmons with Restland", first name,
+    # the family's own pick-a-time link.
+    t = I.render(F.SMS[1], {"first_name": "Andra", "booking_link": "https://restland.evosyspro.live/k7q2x"})
+    assert t.startswith("Hi Andra, Mike Simmons with Restland.")
+    assert "file review and Planning Guide" in t and "https://restland.evosyspro.live/k7q2x" in t
     assert t.endswith("Reply STOP to opt out.")
-    assert F.segments(t)["segments"] <= 3
+    assert F.segments(t)["segments"] == 1
     subject, body = F.EMAIL[1]
     assert "Permission to Access form" in body and "{tomorrow_offer}" in body and "{full_name}" in body
 
@@ -70,13 +68,16 @@ def test_preview_renders_offer_and_full_name(client, rl, monkeypatch):
     from app.models.program_models import CampaignFamily, ProgramSourceRecord
     from tests.test_outreach_program import _h
     from app.services.programs import identity as I2
-    monkeypatch.setattr(I2, "tomorrow_offer_for", lambda db, lead, ch="sms":
+    monkeypatch.setattr(I2, "tomorrow_offer_for", lambda db, lead, ch="sms", short=False:
+                        "Tomorrow at 10am or 2:30pm?" if short else
                         "What time tomorrow works best for you, 10:00 AM or 2:30 PM?")
     monkeypatch.setattr(I2, "time_offer_for", lambda db, lead, ch="sms": "Would Wednesday work?")
     configured(rl)
     db = rl["db"]
     rl["mike"].must_change_password = False
     db.commit()
+    from app.services.programs import restland_one_text as _one
+    _one.apply(db)                       # the owner's Dec 7 short sender line, as on deploy
     fam = db.query(CampaignFamily).filter_by(organization_id=rl["org"].id, key=F.CAMPAIGN_KEY).one()
     rec = db.query(ProgramSourceRecord).filter(ProgramSourceRecord.organization_id == rl["org"].id,
                                                ProgramSourceRecord.last_name.isnot(None)).first()
@@ -84,7 +85,11 @@ def test_preview_renders_offer_and_full_name(client, rl, monkeypatch):
                    headers=_h(db, rl["mike"])).json()
     assert r["ok"], r
     who = I.full_name(rec.first_name, rec.last_name)
-    assert r["sms"].startswith("Hi %s, this is Mike with Restland Cemetery and Funeral Home." % who)
-    assert "What time tomorrow works best for you, 10:00 AM or 2:30 PM?" in r["sms"] and "{" not in r["sms"]
+    # Owner, Dec 7: the text greets by first name and says "Mike Simmons with
+    # Restland" - no long sign-off added on top of it.
+    assert r["sms"].startswith("Hi %s, Mike Simmons with Restland." % rec.first_name.strip().title()) or \
+        r["sms"].startswith("Hi %s, Mike Simmons with Restland." % rec.first_name)
+    assert "(their own booking link)" in r["sms"] and "{" not in r["sms"]
+    assert "Restland Cemetery and Funeral Home" not in r["sms"]
     assert r["email_body"].startswith("Hi %s," % who) and "What time tomorrow works best" in r["email_body"]
     assert "{" not in r["email_body"]

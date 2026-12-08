@@ -493,6 +493,20 @@ def apply_sms_signoff(db: Session, lead: Lead, body: str) -> str:
     return with_signoff(ctx["program"], ctx.get("profile"), body, person_for(db, ctx["program"], lead))
 
 
+def short_identity(prog) -> Optional[str]:
+    """The owner-approved short way a text names its sender, e.g. "Mike
+    Simmons with Restland" (booking_policy_json "sms_short_identity"). None
+    when the program has none - then the full sign-off rule applies."""
+    try:
+        v = (json.loads(getattr(prog, "booking_policy_json", None) or "{}") or {}).get("sms_short_identity")
+    except (ValueError, AttributeError):
+        return None
+    v = (v or "").strip()
+    person = (getattr(prog, "primary_contact_name", None) or "").strip().lower()
+    # Still must name the program's own person first - never a stand-in.
+    return v if v and person and v.lower().startswith(person) else None
+
+
 def with_signoff(prog: OutreachProgram, prof, body: str, person: Optional[str] = None) -> str:
     """The sign-off rule, shared by sending and the campaign preview."""
     base = (prog.primary_contact_name or "").strip()
@@ -502,6 +516,12 @@ def with_signoff(prog: OutreachProgram, prof, body: str, person: Optional[str] =
     from app.services.programs.email_reply import _norm_sig
     text_n = _norm_sig(text)
     if _norm_sig(signoff).lstrip("-–— ") in text_n:
+        return body
+    # The owner's approved short sender line (Restland, Dec 7: "Mike Simmons
+    # with Restland") already names the person and the business, so the long
+    # sign-off is not added on top of it - that is what keeps a text to ONE.
+    short = short_identity(prog)
+    if short and _norm_sig(short) in text_n:
         return body
     # The message already introduces the person AND the location ("this is
     # Kerry Allan with <Location>", or a typed "Mike Simmons / Restland
@@ -596,7 +616,7 @@ def time_offer_for(db: Session, lead: Lead, channel: str = "sms") -> str:
         return "What day this week works for you to come by?"
 
 
-def tomorrow_offer_for(db: Session, lead: Lead, channel: str = "sms") -> str:
+def tomorrow_offer_for(db: Session, lead: Lead, channel: str = "sms", short: bool = False) -> str:
     """{tomorrow_offer}: "What time tomorrow works best for you, X or Y?" with
     two times really open (booking_policy.tomorrow_offer)."""
     try:
@@ -606,11 +626,11 @@ def tomorrow_offer_for(db: Session, lead: Lead, channel: str = "sms") -> str:
         policy = bp.for_program(prog) if prog is not None else None
         uid = getattr(prog, "booking_user_id", None) if prog is not None else None
         advisor = db.query(User).filter(User.id == uid).first() if uid else None
-        return bp.tomorrow_offer(db, advisor, policy, channel, seed=getattr(lead, "id", None))
+        return bp.tomorrow_offer(db, advisor, policy, channel, seed=getattr(lead, "id", None), short=short)
     except Exception:                                    # noqa: BLE001 - never names a time it could not verify
         import logging as _l
         _l.getLogger(__name__).exception("tomorrow offer failed for lead %s", getattr(lead, "id", None))
-        return "What day and time work best for you to come in?"
+        return "What day works for you?" if short else "What day and time work best for you to come in?"
 
 
 def _with_booking(db: Session, lead: Lead, template: str, fields: Dict[str, str]) -> Dict[str, str]:
@@ -620,6 +640,8 @@ def _with_booking(db: Session, lead: Lead, template: str, fields: Dict[str, str]
         fields = dict(fields, time_offer=time_offer_for(db, lead, "sms"))
     if "{tomorrow_offer}" in (template or ""):
         fields = dict(fields, tomorrow_offer=tomorrow_offer_for(db, lead, "sms"))
+    if "{short_offer}" in (template or ""):
+        fields = dict(fields, short_offer=tomorrow_offer_for(db, lead, "sms", short=True))
     if "{booking_line}" not in (template or "") and "{booking_link}" not in (template or ""):
         return dict(fields, booking_line="")
     from app.services import sms_programs as _sp

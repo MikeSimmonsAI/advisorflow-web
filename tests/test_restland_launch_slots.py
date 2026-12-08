@@ -103,10 +103,10 @@ def test_new_copy_is_saved_and_no_longer_a_draft(rl):
     _launch(rl)
     from app.models.program_models import CampaignFamily
     fam = db.query(CampaignFamily).filter_by(organization_id=rl["org"].id, key="restland_family_file_review").one()
-    assert "few things that must be taken care of with every family" in fam.sms_template   # owner, Nov 17
-    assert "Personal Planning Guide" in fam.sms_template
+    assert "Mike Simmons with Restland" in fam.sms_template                     # owner, Dec 7: one text
+    assert "Planning Guide" in fam.sms_template
     d = json.loads(fam.touch_copy_json)
-    assert d["draft"] is False and "{tomorrow_offer}" in d["sms"]["2"]          # owner, Nov 17
+    assert d["draft"] is False and "{short_offer}" in d["sms"]["2"]             # owner, Dec 7
 
 
 # ── the dispatcher ──────────────────────────────────────────────────────────
