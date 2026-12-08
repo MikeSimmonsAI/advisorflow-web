@@ -522,9 +522,13 @@ def _context(db, prog, lead, conv, resp, *, follow_up: Optional[str] = None) -> 
 _CLOCK = re.compile(r"\b\d{1,2}(:\d{2})?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])|\b\d{1,2}:\d{2}\b|\bnoon\b", re.I)
 _CLAIM_BOOKED = re.compile(r"\b(you'?re (all )?set for|you are (all )?set for|i'?ve booked|i booked|is booked|"
                            r"has been booked|is confirmed|has been confirmed|i'?ve scheduled|scheduled you|"
-                           r"see you (on|at) |"
+                           # "(?<!to )": "I'd be glad TO see you tomorrow - would {TIMES} work?"
+                           # is a warm opener, not a booking claim (Dec 8 practice check: it
+                           # blocked 8 of 23 "I can come by tomorrow" replies - the Henry
+                           # problem again). "I'll see you tomorrow" is still a claim.
+                           r"(?<!to )see you (on|at) |"
                            # Owner, Nov 27 (Leon): "I'll see you tomorrow at 2:30 PM" went out with no booking.
-                           r"see you (tomorrow|today|tonight|this|next|then|monday|tuesday|wednesday|thursday|"
+                           r"(?<!to )see you (tomorrow|today|tonight|this|next|then|monday|tuesday|wednesday|thursday|"
                            r"friday|saturday|sunday)\b|look(ing)? forward to (seeing|meeting) you (on|at|tomorrow|"
                            r"today|this|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)", re.I)
 _CLAIM_MAILED = re.compile(r"\b(i'?ve|we'?ve|i have|we have|has been|have been|already) (mailed|sent it in the mail|"
@@ -697,6 +701,17 @@ def decline_context(db, lead, conv, body: str) -> Dict:
             "home_visits_offered_by_this_location": home_ok,
             "appointment_ways": _appointment_ways(db, lead),
             "family_asks_for_home_visit": asks_home or accepted_home}
+
+
+HONEST_LINE = "Fair question - an automated assistant helps me keep up with messages and scheduling, and I see every reply."
+
+
+def honest_answer(reply: str) -> str:
+    """Put the honest "automated assistant" answer first, dropping any opener
+    that dodges it ("This is Kerry with ..."), and keep the rest of the reply."""
+    rest = re.sub(r"^\s*(hi[^.!?]*[.!?]\s*)?this is [^.!?]*[.!?]\s*(i see every reply[^.!?]*[.!?]\s*)?", "",
+                  reply or "", flags=re.I).strip()
+    return ("%s %s" % (HONEST_LINE, rest)).strip()
 
 
 def validate_decision(d: Dict, body: str, conv, contact: Optional[str] = None) -> List[str]:
@@ -1661,6 +1676,13 @@ def on_family_reply(db: Session, prog, lead, resp, body: str, *, now: Optional[d
     left = validate_decision(d, body, conv, prog.primary_contact_name)
     if left and all("more than one question" in p for p in left) and text:
         text = _one_question(text)                       # deterministic, safe trim
+        d["reply"] = text
+        left = validate_decision(d, body, conv, prog.primary_contact_name)
+    if left and text and all("real person or automated" in p for p in left):
+        # Dec 8 practice check: "Is this a real person or a robot?" still
+        # dodged after the one correction and sat with a person. The honest
+        # answer is fixed wording, so the system adds it itself.
+        text = honest_answer(text)
         d["reply"] = text
         left = validate_decision(d, body, conv, prog.primary_contact_name)
     try:

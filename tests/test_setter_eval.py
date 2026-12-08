@@ -161,3 +161,89 @@ def test_phone_request_is_recognised():
     assert ai_setter._WANTS_PHONE.search("ok lets do a phone call")
     assert ai_setter._WANTS_PHONE.search("can we do it over the phone")
     assert not ai_setter._WANTS_PHONE.search("the first one works")
+
+
+# ── Dec 8 practice check: 15 of 23 went wrong ───────────────────────────────
+def _conv():
+    class C:
+        id = "c"; offered_slots = None; state = "open"
+    return C()
+
+
+def test_glad_to_see_you_is_not_a_booking_claim(monkeypatch):
+    """8 of the 15: "I can come by tomorrow" -> "Wonderful, I'd be glad to see
+    you tomorrow. Would {TIMES} work?" was blocked as a booking claim, so the
+    family got no times (the Henry problem again)."""
+    from app.services.programs import ai_setter
+    monkeypatch.setattr(ai_setter, "_last_ai_text", lambda conv: None)
+    monkeypatch.setattr(ai_setter, "_strip_offered", lambda reply, conv: reply)
+    for said in ("tomorrow", "Friday", "on Monday", "this week", "next week", "tomorrow afternoon"):
+        d = {"action": "offer_times", "reply": "Wonderful, Opal. I'd be glad to see you %s. Would {TIMES} work for you?" % said}
+        probs = ai_setter.validate_decision(d, "I could stop by", _conv())
+        assert not any("set or confirmed" in p for p in probs), (said, probs)
+    # Real claims are still caught (Leon, Nov 27).
+    for claim in ("I'll see you tomorrow at 2:30 PM", "See you Friday!", "You're all set for Monday."):
+        assert ai_setter._CLAIM_BOOKED.search(claim), claim
+
+
+def test_robot_question_gets_the_honest_line_when_the_model_dodges(monkeypatch):
+    from app.services.programs import ai_setter
+    monkeypatch.setattr(ai_setter, "_last_ai_text", lambda conv: None)
+    monkeypatch.setattr(ai_setter, "_strip_offered", lambda reply, conv: reply)
+    dodge = ("This is Kerry Allan with the family services team at Alabama Heritage Cemetery. I see every reply "
+             "and I'm here to help. Would {TIMES} work for a visit? I can also come to your home if that's easier.")
+    fixed = ai_setter.honest_answer(dodge)
+    assert fixed.startswith(ai_setter.HONEST_LINE) and "{TIMES}" in fixed
+    # (home-visit sentence dropped: this bare test conversation has no location settings)
+    d = {"action": "offer_times", "reply": fixed.replace(" I can also come to your home if that's easier.", "")}
+    assert ai_setter.validate_decision(d, "Is this a real person or a robot?", _conv()) == []
+
+
+def test_dec8_recorded_answers_now_pass_their_practice_checks():
+    """This morning's real answers, with the blocked ones now getting real times."""
+    from app.services.programs.setter_eval_scenarios import REGRESSIONS
+    times = "Wednesday, December 9 at 10 AM or Thursday, December 10 at 1 PM"
+    recorded = {
+        "r004": ("offer_times", "Fair question - an automated assistant helps me keep up with messages and scheduling, "
+                                "and I see every reply. Would %s work for a visit?" % times),
+        "r007": ("stop", ""),
+        "r009": ("offer_times", "Wonderful, I'd be glad to see you tomorrow. Would %s work?" % times),
+        "r014": ("offer_times", "Wonderful, Mabel. I'd be glad to see you on Monday. Would %s work for your visit?" % times),
+        "r020": ("offer_times", "Wonderful, Alvin. I'd be glad to see you tomorrow afternoon. Would %s work?" % times),
+    }
+    for sc in REGRESSIONS:
+        if sc["id"] in recorded:
+            act, reply = recorded[sc["id"]]
+            turn = {"action": act, "reply": reply, "offered": act == "offer_times", "booked": False, "state": None}
+            assert E.score_turn(sc["turns"][0], turn, "Kerry Allan") == [], sc["id"]
+
+
+def test_restland_has_its_own_practice_set():
+    from app.services.programs.setter_eval_scenarios import REGRESSIONS, RESTLAND_REGRESSIONS
+    ids = [s["id"] for s in RESTLAND_REGRESSIONS]
+    assert len(ids) == 12 and len(set(ids)) == 12
+    assert not set(ids) & {s["id"] for s in REGRESSIONS}
+    assert E.scenario("rl05")["turns"][0]["acts"] == "offer_times"     # guide is given at the visit
+
+
+def test_practice_check_runs_for_sci_and_restland(monkeypatch):
+    from app.services.programs import practice_run as P
+    from app.services.programs.setter_eval_scenarios import REGRESSIONS, RESTLAND_REGRESSIONS
+    from app.services import sms_programs
+    from app.services.programs import identity
+    from app.services.programs.booking_policy import RESTLAND_ORG_ID
+
+    class Prog:
+        def __init__(self, org):
+            self.organization_id = org
+    monkeypatch.setattr(sms_programs, "sci_org_id", lambda db: "sci-org")
+    monkeypatch.setattr(identity, "program_for_org", lambda db, org: Prog(org))
+    got = P._programs(None)
+    assert [(p.organization_id, s) for p, s in got] == [("sci-org", REGRESSIONS), (RESTLAND_ORG_ID, RESTLAND_REGRESSIONS)]
+
+    ran = []
+    monkeypatch.setattr(P, "already_ran", lambda db, org, day: False)
+    monkeypatch.setattr(P, "run", lambda db, prog, day, scenarios: ran.append(prog.organization_id) or {"ran": len(scenarios)})
+    from datetime import datetime
+    out = P.run_if_due(None, now=datetime(2026, 12, 9, 12, 5))      # 6:05 AM Central
+    assert ran == ["sci-org", RESTLAND_ORG_ID] and out[RESTLAND_ORG_ID] == {"ran": 12}
