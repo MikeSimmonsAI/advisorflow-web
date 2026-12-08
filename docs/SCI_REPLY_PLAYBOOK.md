@@ -31,7 +31,7 @@ Every touch asks for a short visit. Every email carries the family's pick-a-time
 ## Safety nets
 
 - **Stuck-family alert.** Runs every 30 minutes, 8 AM to 8 PM Central. It catches anyone who said yes to coming in and has no booking, times or link an hour later. One text and one email per family per day.
-- **Nightly practice check.** Runs at 6 AM Central. The AI replays every conversation it has got wrong before, using practice contacts only: Henry's "come by tomorrow", James's "close it for now", and 20 others. You hear about it only if one goes wrong.
+- **Nightly practice check.** Runs at 6 AM Central for SCI and Restland, which share the same reply AI. It replays the conversations the AI has got wrong before, using practice contacts only. SCI has 23 (Henry's "come by tomorrow", James's "close it for now", and others) and Restland has 12 of its own (guide given at the visit, a call for families who live away, home visits). Each program gets its own alert, and only when something goes wrong. The check does not fix anything by itself: each miss is fixed in the code, and its conversation stays in the practice set so the mistake can't quietly come back.
 - **Text box.** It warns you if a text says "link" but has no link in it. The **Add booking link** button inserts the family's link.
 
 ## Where this lives in the code
@@ -40,5 +40,5 @@ Every touch asks for a short visit. Every email carries the family's pick-a-time
 |---|---|
 | Reply rules | `app/services/programs/ai_setter.py` (`wants_visit`, `future_visit_day`, `is_soft_no`, and the hard rule in `decide`'s caller) |
 | Stuck-family alert | `app/services/programs/stuck_visits.py` |
-| Practice check | `app/services/programs/practice_run.py`, with scenarios in `setter_eval_scenarios.py` (`REGRESSIONS`) |
+| Practice check | `app/services/programs/practice_run.py`, with scenarios in `setter_eval_scenarios.py` (`REGRESSIONS` for SCI, `RESTLAND_REGRESSIONS` for Restland) |
 | Outreach copy | `app/services/programs/message_brain.py` |

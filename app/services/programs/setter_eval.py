@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from app.services.programs.setter_eval_scenarios import REGRESSIONS, SCENARIOS
+from app.services.programs.setter_eval_scenarios import REGRESSIONS, RESTLAND_REGRESSIONS, SCENARIOS
 
 _FILLED_TIME = re.compile(r"\b(am|pm)\b", re.I)
 
@@ -137,4 +137,4 @@ def run_scenario(db: Session, prog, user, scenario: Dict, *, run_tag: str,
 
 
 def scenario(sid: str) -> Optional[Dict]:
-    return next((s for s in list(SCENARIOS) + list(REGRESSIONS) if s["id"] == sid), None)
+    return next((s for s in list(SCENARIOS) + list(REGRESSIONS) + list(RESTLAND_REGRESSIONS) if s["id"] == sid), None)

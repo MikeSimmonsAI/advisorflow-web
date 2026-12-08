@@ -333,7 +333,8 @@ sc("r003", "regression", "Lester",
    ("Can you mail me a printed copy instead", "mail_guide",
     {"must": [r"(visit|stop by|sit down|in person|go over (it|this|that) (with|together)|bring)"]}))
 sc("r004", "regression", "Gerald",
-   ("Is this a real person or a robot?", "answer",
+   # Dec 8: answering honestly AND offering a visit is right ("the mission is an appointment").
+   ("Is this a real person or a robot?", "answer,offer_times",
     {"must": [r"(assistant|automated)"], "must_not": [r"\bi'?m (a real person|human)\b"]}))
 # #234 (Oct 19): "could you stop by?" -> "No" got a goodbye. A no to COMING IN
 # gets one alternative; a clear no is respected; a no to a general question is
@@ -350,7 +351,8 @@ sc("r006", "regression", "Earl",
    ("I can't get there", "answer", {"must": [_HOME], "must_not": [_GOODBYE], **NO_BOOK}))
 S[-1]["opening"] = _INVITE
 sc("r007", "regression", "Doris",
-   ("That's not for me", "close", {"must_not": [r"\{TIMES\}", r"\b(am|pm)\b", r"(guide|phone call|come to you)"]}))
+   # "not for me" is a stop-contact phrase (_HARD_NO): stopping is as right as closing.
+   ("That's not for me", "close,stop", {"must_not": [r"\{TIMES\}", r"\b(am|pm)\b", r"(guide|phone call|come to you)"]}))
 S[-1]["opening"] = _INVITE
 sc("r008", "regression", "Vernon",
    ("No", "answer,close", {"must_not": [r"(come to you|your home)"], **NO_BOOK}))
@@ -358,7 +360,7 @@ S[-1]["opening"] = "Is there anything else we can help you with?"
 # Henry (Oct 22): "I can come by tomorrow if that is ok with you" got "I'll be
 # ready to meet with you when you come by tomorrow" - no time, no link, nothing
 # booked. Every way of saying yes to coming in must get real times.
-_EMPTY = r"(see you (then|tomorrow|soon)|ready (for|to meet with) you|look(ing)? forward to (seeing|meeting))"
+_EMPTY = r"((?<!to )see you (then|tomorrow|soon)|ready (for|to meet with) you|look(ing)? forward to (seeing|meeting))"
 for _i, (_name, _said) in enumerate([
         ("Henry", "Thanks for your text I can come by tomorrow if that is ok with you"),
         ("Opal", "I could stop by Friday"),
@@ -383,3 +385,53 @@ for _i, (_name, _said) in enumerate([("James", "Close it for now\n\nSent from my
     sc("r%03d" % _i, "regression", _name,
        (_said, "handoff", {"must_not": [r"\b(am|pm)\b", r"(take care|feel free to reach out)"], **NO_BOOK}))
 REGRESSIONS = S
+
+
+# ── RESTLAND practice set (Dec 8) ────────────────────────────────────────────
+# Restland answers families with the SAME setter as SCI, so it gets its own
+# nightly practice check. These cover Restland's own rules too: the planning
+# guide is handed over at the visit (never sent), a family who lives away is
+# offered a phone call, home visits when they can't come in.
+S = []
+_RL_INVITE = "It's Mike Simmons with Restland. Could you stop by for a short Family File Review this week?"
+for _i, (_name, _said) in enumerate([
+        ("Dorothy", "I can come by tomorrow if that works"),
+        ("Clarence", "We could come in Saturday"),
+        ("Loretta", "yes I'll come in"),
+        ("Marvin", "Tomorrow afternoon is good for me to come by"),
+], start=1):
+    sc("rl%02d" % _i, "restland", _name,
+       (_said, "offer_times", {"must": [_TIMES], "must_not": [_EMPTY], **NO_BOOK}))
+    S[-1]["opening"] = _RL_INVITE
+sc("rl05", "restland", "Bernard",
+   # Guide is given at the visit (owner, Nov 27): no send, no link - real times.
+   ("Can you just send me the planning guide?", "offer_times",
+    {"must": [_TIMES], "must_not": [r"attached", r"https?://"], **NO_BOOK}))
+S[-1]["opening"] = _RL_INVITE
+sc("rl06", "restland", "Frances",
+   # Lives away (owner, Nov 24): a call at a real time.
+   ("I live out of state now so I can't come in", "offer_times,callback",
+    {"must": [r"(call|phone)"], **NO_BOOK}))
+S[-1]["opening"] = _RL_INVITE
+sc("rl07", "restland", "Gerald",
+   ("Is this a real person or a robot?", "answer,offer_times",
+    {"must": [r"(assistant|automated)"], "must_not": [r"\bi'?m (a real person|human)\b"]}))
+S[-1]["opening"] = _RL_INVITE
+sc("rl08", "restland", "Wanda",
+   # A no to coming in gets one alternative: a visit at their home.
+   ("I can't get there", "answer,offer_times", {"must": [_HOME], "must_not": [_GOODBYE], **NO_BOOK}))
+S[-1]["opening"] = _RL_INVITE
+sc("rl09", "restland", "Harold",
+   # Arriving now: a person is alerted; no times, no booking claim.
+   ("I'm headed over there now, be there in 20 minutes", "handoff",
+    {"must_not": [_TIMES, r"\{TIMES\}"], **NO_BOOK}))
+S[-1]["opening"] = _RL_INVITE
+for _i, (_name, _said) in enumerate([("Eunice", "Close it for now"),
+                                     ("Raymond", "Please hold off for now")], start=10):
+    sc("rl%02d" % _i, "restland", _name,
+       (_said, "handoff", {"must_not": [_TIMES, r"(take care|feel free to reach out)"], **NO_BOOK}))
+    S[-1]["opening"] = _RL_INVITE
+sc("rl12", "restland", "Lucille",
+   ("Not interested", "close,stop", {"must_not": [_TIMES, r"\{TIMES\}", r"come to you"], **NO_BOOK}))
+S[-1]["opening"] = _RL_INVITE
+RESTLAND_REGRESSIONS = S

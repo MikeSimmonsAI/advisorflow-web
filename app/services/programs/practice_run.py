@@ -1,4 +1,4 @@
-"""Nightly practice run for the SCI appointment setter.
+"""Nightly practice run for the appointment setter (SCI and Restland).
 
 Once a day (from 6 AM Central) the setter answers every regression
 conversation - the real situations it has got wrong before, Henry's "I can
@@ -29,24 +29,45 @@ def already_ran(db: Session, org_id: str, day) -> bool:
                                     Lead.last_name.like("SIM-EVAL-%%-%s" % _tag(day))).first() is not None
 
 
-def run_if_due(db: Session, now: Optional[datetime] = None) -> Optional[Dict]:
+def _programs(db: Session):
+    """(program, practice set) for every program whose replies the setter
+    answers. Restland uses the same setter as SCI, so it practises too
+    (owner, Dec 8: "if it's necessary for one, do the other")."""
     from app.services import sms_programs
     from app.services.programs import identity
+    from app.services.programs.booking_policy import RESTLAND_ORG_ID
+    from app.services.programs.setter_eval_scenarios import REGRESSIONS, RESTLAND_REGRESSIONS
+    out = []
+    for org_id, scenarios in ((sms_programs.sci_org_id(db), REGRESSIONS),
+                              (RESTLAND_ORG_ID, RESTLAND_REGRESSIONS)):
+        prog = identity.program_for_org(db, org_id) if org_id else None
+        if prog is not None:
+            out.append((prog, scenarios))
+    return out
+
+
+def run_if_due(db: Session, now: Optional[datetime] = None) -> Optional[Dict]:
     now_c = (now or datetime.utcnow()).replace(tzinfo=ZoneInfo("UTC")).astimezone(CENTRAL)
     if now_c.hour < START_HOUR:
         return None
-    org_id = sms_programs.sci_org_id(db)
-    prog = identity.program_for_org(db, org_id) if org_id else None
-    if prog is None or already_ran(db, prog.organization_id, now_c.date()):
-        return None
-    return run(db, prog, now_c.date())
+    results = {}
+    for prog, scenarios in _programs(db):
+        if already_ran(db, prog.organization_id, now_c.date()):
+            continue
+        try:
+            results[prog.organization_id] = run(db, prog, now_c.date(), scenarios)
+        except Exception:                                # noqa: BLE001 - one program never stops the other
+            db.rollback()
+            log.exception("practice run failed for org %s", prog.organization_id)
+    return results or None
 
 
-def run(db: Session, prog, day) -> Dict:
+def run(db: Session, prog, day, scenarios=None) -> Dict:
     from app.models.program_models import LocationProfile
     from app.services.programs import appointments as A
     from app.services.programs import setter_eval as E
     from app.services.programs.setter_eval_scenarios import REGRESSIONS
+    scenarios = REGRESSIONS if scenarios is None else scenarios
     user = A.program_advisor(db, prog)
     if user is None:
         return {"skipped": "no booking calendar user"}
@@ -55,7 +76,7 @@ def run(db: Session, prog, day) -> Dict:
                                             LocationProfile.location_id.isnot(None))
            .order_by(LocationProfile.official_name).first())
     failed = []
-    for sc in REGRESSIONS:
+    for sc in scenarios:
         try:
             res = E.run_scenario(db, prog, user, sc, run_tag=_tag(day),
                                  location_id=loc.location_id if loc else None)
@@ -66,7 +87,7 @@ def run(db: Session, prog, day) -> Dict:
                    "turns": []}
         if not res.get("passed"):
             failed.append((sc, res))
-    out = {"ran": len(REGRESSIONS), "failed": len(failed)}
+    out = {"ran": len(scenarios), "failed": len(failed)}
     if failed:
         _alert(db, prog, day, out, failed)
     return out
@@ -85,7 +106,7 @@ def _alert(db: Session, prog, day, out: Dict, failed) -> None:
     sms = ("%s Practice Check | %d of %d practice conversations went wrong overnight. Nothing was sent "
            "to any family. Details are in your email." % (L.program_label(db, prog), out["failed"], out["ran"]))
     try:
-        L.page(db, prog, lead_id=None, key="practice:%s" % day.isoformat(), kind="handoff", sms_text=sms,
+        L.page(db, prog, lead_id=None, key="practice:%s:%s" % (prog.organization_id, day.isoformat()), kind="handoff", sms_text=sms,
                subject="%s - practice check: %d of %d went wrong" % (R.alert_title(prog), out["failed"], out["ran"]),
                html="<p>The appointment setter practised the conversations it has got wrong before. These "
                     "went wrong again (practice contacts only - no family was texted):</p><ul>%s</ul>" % "".join(rows),
