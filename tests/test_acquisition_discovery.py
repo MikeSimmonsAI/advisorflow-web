@@ -157,3 +157,16 @@ def test_run_reads_real_state_and_drops_excluded_territory(setup):
     opp = db.query(AcquisitionOpportunity).filter(AcquisitionOpportunity.organization_id == org.id).one()
     lead = db.query(Lead).get(opp.lead_id)
     assert lead.state == "TX" and lead.zip_code == "75074" and opp.geo_status == "eligible"
+
+
+def test_places_key_also_read_from_the_maps_key_name(monkeypatch):
+    """Production keeps the Google key as GOOGLE_MAPS_API_KEY (12/8/2026):
+    Lead Discovery must not report "no key" when that one is set."""
+    from app.services.acquisition import discovery as D
+    monkeypatch.delenv("GOOGLE_PLACES_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_MAPS_API_KEY", raising=False)
+    assert D.places_key() == ""
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "maps-not-real")
+    assert D.places_key() == "maps-not-real"
+    monkeypatch.setenv("GOOGLE_PLACES_API_KEY", "places-not-real")
+    assert D.places_key() == "places-not-real"

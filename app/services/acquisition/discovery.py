@@ -49,6 +49,12 @@ SEGMENT_QUERIES = {
 }
 
 
+
+def places_key() -> str:
+    """The Google key used for Places search. The server keeps it as
+    GOOGLE_MAPS_API_KEY; GOOGLE_PLACES_API_KEY is still honoured first."""
+    return os.getenv("GOOGLE_PLACES_API_KEY") or os.getenv("GOOGLE_MAPS_API_KEY") or ""
+
 def _flag(name: str) -> bool:
     return (os.getenv(name) or "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -110,7 +116,7 @@ def plan(db: Session, org: Organization, segment: str, city: str, max_results: i
         reasons.append("Provider unit prices are not configured, so the cost can't be stated")
     if not _flag("ACQUISITION_DISCOVERY_ENABLED"):
         reasons.append("Discovery is switched off on this server (ACQUISITION_DISCOVERY_ENABLED)")
-    if not os.getenv("GOOGLE_PLACES_API_KEY"):
+    if not places_key():
         reasons.append("No Google Places key is configured")
     used = _runs_today(db, org.id)
     if used >= MAX_RUNS_PER_DAY:
@@ -157,7 +163,7 @@ Detailer = Callable[[str], Awaitable[dict]]
 
 def _places_provider():
     from app.routers.lead_scraper_router import _google_place_details, _google_places_search
-    key = os.getenv("GOOGLE_PLACES_API_KEY", "")
+    key = places_key()
 
     async def search(query: str, max_results: int) -> List[dict]:
         return await _google_places_search(query, None, 40000, max_results, key)

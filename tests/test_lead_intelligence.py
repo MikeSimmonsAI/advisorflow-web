@@ -413,6 +413,7 @@ def test_scraper_search_maps_industry_records_destination_and_never_calls_out(
     monkeypatch.setattr(S, "_google_places_search", fake_search)
     monkeypatch.setattr(S, "_google_place_details", fake_details)
     monkeypatch.delenv("GOOGLE_PLACES_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_MAPS_API_KEY", raising=False)
     r = client.post("/scraper/search", json={"industry": "roofing"}, headers=gh)
     assert r.status_code == 503                         # provider config still required
 

@@ -106,16 +106,26 @@ export default function AcquisitionOps() {
   // The remembered client belongs to THIS login. Keyed by user id, so a client
   // chosen under one login is never pre-selected for the next one in the tab.
   const selKey = 'aq_client:' + (getCurrentUser()?.id || 'anon')
+  // The company this login last worked in, kept across tabs and sign-ins, so a
+  // client button always opens a real page instead of a "pick one" dead end.
+  const lastKey = 'aq_last_client:' + (getCurrentUser()?.id || 'anon')
   const [selectedOrg, setSelectedOrgState] = useState(() => {
-    try { sessionStorage.removeItem('aq_client'); return sessionStorage.getItem(selKey) || '' } catch { return '' } })
-  const setSelectedOrg = id => { setSelectedOrgState(id); try { sessionStorage.setItem(selKey, id || '') } catch { /* private mode */ } }
+    try { sessionStorage.removeItem('aq_client'); return sessionStorage.getItem(selKey) || localStorage.getItem(lastKey) || '' } catch { return '' } })
+  const setSelectedOrg = id => {
+    setSelectedOrgState(id)
+    try { sessionStorage.setItem(selKey, id || ''); if (id) localStorage.setItem(lastKey, id) } catch { /* private mode */ }
+  }
   const valid = clients?.items?.some(c => c.organization_id === selectedOrg)
   // OWNER: no client until one is chosen (never Divine Shine, never a TEST company).
   // OPERATOR: their first authorized client - they have nothing else.
   // MASTER CONTROL (#506): a master login on a master page works across ALL
   // service companies - no client context, never a remembered TEST company.
   const onMasterPage = clients?.is_god && MASTER_PATHS.includes(loc.pathname)
-  const orgId = onMasterPage ? null : valid ? selectedOrg : (clients?.is_god ? null : clients?.items?.[0]?.organization_id)
+  // No company picked yet: open the first real (non-TEST) company rather than a
+  // page that does nothing. The name and the switch box are always on screen.
+  const items = clients?.items || []
+  const firstReal = items.find(c => !c.is_test && !/^test\b/i.test(c.name || '')) || items[0]
+  const orgId = onMasterPage ? null : valid ? selectedOrg : firstReal?.organization_id || null
   if (cErr) {
     return <div className="aq aq-gate"><div className="aq-card">
       <h1 className="aq-h1">{cErr.status === 403 ? 'No acquisition access' : 'This page couldn’t load'}</h1>
@@ -165,7 +175,7 @@ function TenantAcquisitionOps({ orgId, clients, onSelectOrg, reloadClients }) {
             {(clients.is_god || clients.items.length > 1) && <div className="hb-client">
               <label htmlFor="hb-client">Service company</label>
               <select id="hb-client" aria-label="Acquisition client workspace" value={orgId || ''} onChange={e => { const id = e.target.value; onSelectOrg(id); if (id && onMaster) nav(`${OPS}/client-dashboard`) }}>
-                <option value="">{onMaster ? 'All service companies (master view)' : 'Choose a client…'}</option>
+                {(onMaster || !orgId) && <option value="">{onMaster ? 'All service companies (master view)' : 'Choose a client…'}</option>}
                 {clients.items.map(c => <option key={c.organization_id} value={c.organization_id}>{c.name}{c.is_test && !/^test\b/i.test(c.name) ? ' (TEST)' : ''}</option>)}
               </select>
               {onMaster && <small className="hb-client__note">Master view covers every company. Pick one to work inside it.</small>}</div>}
