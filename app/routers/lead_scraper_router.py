@@ -317,7 +317,7 @@ async def scrape_search(
     """Search Google Places for businesses matching the query/industry + optional location."""
     from app.services.lead_routing import industry_query
     dest = _check_destination(req.destination_org_id, db)
-    api_key = os.getenv("GOOGLE_PLACES_API_KEY", "")
+    api_key = os.getenv("GOOGLE_PLACES_API_KEY") or os.getenv("GOOGLE_MAPS_API_KEY") or ""
     if not api_key:
         raise HTTPException(
             status_code=503,

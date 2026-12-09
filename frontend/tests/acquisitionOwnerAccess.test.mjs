@@ -19,7 +19,11 @@ test('owner vs operator presentation comes from the server, not a guess', () => 
   assert.match(ops, /useLoad\('\/acquisition-ops\/clients'\)/)
   assert.match(ops, /clients\.me\?\.email/)                       // identity shown as the server states it
   assert.doesNotMatch(ops, /is_god\s*=\s*true/)                  // never forced on in the client
-  assert.match(ops, /clients\?\.is_god \? null/)                  // owner: no client auto-selected
+  // Owner (12/8/2026): client buttons open the last company worked in, or the
+  // first real one - never a "pick a company" dead end, never a TEST company first.
+  assert.match(ops, /aq_last_client:/)
+  assert.match(ops, /!c\.is_test && !\/\^test\\b\/i/)
+  assert.match(ops, /onMasterPage \? null/)                        // master pages stay all-companies
 })
 
 test('the remembered client is per login', () => {
