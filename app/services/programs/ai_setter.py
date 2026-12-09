@@ -726,6 +726,10 @@ def honest_answer(reply: str) -> str:
     that dodges it ("This is Kerry with ..."), and keep the rest of the reply."""
     rest = re.sub(r"^\s*(hi[^.!?]*[.!?]\s*)?this is [^.!?]*[.!?]\s*(i see every reply[^.!?]*[.!?]\s*)?", "",
                   reply or "", flags=re.I).strip()
+    if rest.startswith(HONEST_LINE):
+        rest = rest[len(HONEST_LINE):].strip()
+    # Drop any sentence that claims to be a person ("I'm a real person, and I'm here to help.").
+    rest = " ".join(x for x in re.split(r"(?<=[.!?])\s+", rest) if x and not _CLAIMS_HUMAN.search(x)).strip()
     return ("%s %s" % (HONEST_LINE, rest)).strip()
 
 
@@ -816,7 +820,11 @@ def validate_decision(d: Dict, body: str, conv, contact: Optional[str] = None) -
     for pat, why in _BANNED:
         if re.search(pat, reply.lower()):
             problems.append(why)
-    if _ASKS_IF_HUMAN.search(body or "") and not re.search(r"\b(assistant|automated|automation|\bai\b)", reply, re.I):
+    if _ASKS_IF_HUMAN.search(body or "") and (not re.search(r"\b(assistant|automated|automation|\bai\b)", reply, re.I)
+                                              or _CLAIMS_HUMAN.search(reply)):
+        # Dec 9 practice check: the honest line was there, then "I'm a real
+        # person" after it - the message is written with the assistant, so
+        # that sentence isn't true as written.
         problems.append("they asked whether this is a real person or automated - say plainly that an automated "
                         "assistant helps me with messages and scheduling, and that I see every reply")
     if (action == "mail_guide" and not _PERSONAL_STEP.search(reply)
@@ -841,6 +849,7 @@ _PERSONAL_STEP = re.compile(r"(sit down|go over (it|this|that|the guide)? ?(with
                             r"bring (it|the guide|that)|come (in|by)|visit)", re.I)
 _MAIL_ONLY = re.compile(r"\b((just|only) (mail|send)|mail (it )?only|don'?t (want|need) (to )?(meet|visit|come|talk)|"
                         r"no (visit|meeting|calls?)|not (looking|wanting) to meet)", re.I)
+_CLAIMS_HUMAN = re.compile(r"\bi'?m (a )?(real person|real human|human|not a (bot|robot|machine))\b", re.I)
 _ASKS_IF_HUMAN = re.compile(r"\b(robot|a bot|bot\b|\bai\b|automated|auto.?reply|real person|a real human|"
                             r"are you (a )?(human|person|real|computer|machine)|is this (a )?(person|human|real|computer))", re.I)
 _PLAN_PURCHASE_WITH_US = re.compile(

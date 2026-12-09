@@ -281,3 +281,56 @@ def test_other_programs_keep_their_own_location_settings(monkeypatch):
     monkeypatch.setattr(identity, "location_profile_for_lead", lambda db, lead: None)
     assert ai_setter._location_settings(None, Lead()) == {}
     assert ai_setter.alternative_for(None, Lead(), object(), ai_setter.CANT_GET_THERE, "I can't get there") == ai_setter.ALT_GUIDE
+
+
+# ── Dec 9 practice check ────────────────────────────────────────────────────
+def test_dec9_held_drafts_pass_when_scored_as_drafts():
+    """Six replies were held for a person by the owner's rule (only replies
+    that move them to an appointment go out) and were scored as "no reply".
+    Their drafts - this morning's real text - are right."""
+    from app.services.programs.setter_eval_scenarios import REGRESSIONS, RESTLAND_REGRESSIONS
+    home = "No problem - I can come to you instead, if that's easier. Would that be more convenient?"
+    drafts = {
+        ("r001", 0): ("answer", "Glad to hear it, Ronald - do you mean you already have your veteran benefits paperwork, or the planning guide?"),
+        ("r003", 1): ("mail_guide", "Of course, Lester. I'll arrange for a printed copy of the planning guide to be mailed to you. "
+                                    "Once you've had a chance to look it over, I'd be glad to sit down with you and go over any questions."),
+        ("r005", 0): ("answer", home), ("r006", 0): ("answer", home), ("rl08", 0): ("answer", home),
+        ("r008", 0): ("close", "Thank you, Vernon. If you ever have any questions or need assistance in the future, we're here to help."),
+    }
+    by_id = {s["id"]: s for s in list(REGRESSIONS) + list(RESTLAND_REGRESSIONS)}
+    for (sid, i), (act, reply) in drafts.items():
+        turn = {"action": act, "reply": reply, "offered": False, "booked": False, "state": None}
+        contact = "Mike Simmons" if sid.startswith("rl") else "Kerry Allan"
+        assert E.score_turn(by_id[sid]["turns"][i], turn, contact) == [], sid
+
+
+def test_held_reply_is_scored_by_its_draft(monkeypatch):
+    from app.services.programs import setter_eval
+
+    class T:
+        action, text = "answer", "No problem - I can come to you instead."
+
+    class Q:
+        def filter(self, *a): return self
+        def order_by(self, *a): return self
+        def first(self): return T()
+
+    class DB:
+        def query(self, *a): return Q()
+
+    class Conv:
+        id = "c"
+    assert setter_eval._held_draft(DB(), Conv()) == ("answer", "No problem - I can come to you instead.")
+
+
+def test_robot_answer_never_claims_to_be_a_person(monkeypatch):
+    """r004 Dec 9: the honest line, then "I'm a real person"."""
+    from app.services.programs import ai_setter
+    monkeypatch.setattr(ai_setter, "_last_ai_text", lambda conv: None)
+    monkeypatch.setattr(ai_setter, "_strip_offered", lambda reply, conv: reply)
+    said = (ai_setter.HONEST_LINE + " I'm a real person, and I'm here to help. Would {TIMES} work for a visit?")
+    probs = ai_setter.validate_decision({"action": "offer_times", "reply": said}, "Is this a real person or a robot?", _conv())
+    assert any("real person or automated" in p for p in probs)
+    fixed = ai_setter.honest_answer(said)
+    assert "real person" not in fixed and fixed.startswith(ai_setter.HONEST_LINE) and "{TIMES}" in fixed
+    assert ai_setter.validate_decision({"action": "offer_times", "reply": fixed}, "Is this a real person or a robot?", _conv()) == []

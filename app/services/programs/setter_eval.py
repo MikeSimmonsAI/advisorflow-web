@@ -90,6 +90,14 @@ def _last_reason(db, conv) -> Optional[str]:
     return (t.reason or "")[:300] if t is not None else None
 
 
+def _held_draft(db, conv):
+    """(action, text) of the AI's latest draft that was held for a person."""
+    from app.models.program_models import ProgramConversationTurn as T
+    t = (db.query(T).filter(T.conversation_id == conv.id, T.role == "ai", T.delivery == "blocked")
+         .order_by(T.created_at.desc()).first())
+    return (t.action, t.text or "") if t is not None else None
+
+
 def run_scenario(db: Session, prog, user, scenario: Dict, *, run_tag: str,
                  location_id: Optional[str] = None, capability: Optional[str] = None) -> Dict:
     from app.services.programs import ai_setter
@@ -124,6 +132,14 @@ def run_scenario(db: Session, prog, user, scenario: Dict, *, run_tag: str,
                 last = ai_setter._last_ai_text(conv)
                 if res.get("action") == "book" and last:
                     turn["reply"] = last
+            if any("needs a human" in str(h) for h in (res.get("held") or [])) and conv is not None:
+                # Owner's rule (Oct 22): a reply that doesn't move them to an
+                # appointment is held - nothing sent, a person gets the AI's
+                # draft. Holding is right; what the practice checks is that
+                # draft (Dec 9: six held replies were scored as "no reply").
+                draft = _held_draft(db, conv)
+                if draft is not None:
+                    turn["action"], turn["reply"] = draft
             bad = score_turn(exp, turn, getattr(prog, "primary_contact_name", None))
             turn["problems"] = bad
             if bad:
