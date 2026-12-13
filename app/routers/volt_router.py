@@ -558,6 +558,11 @@ def ops_aca_access_list(org_id: str, db: Session = Depends(get_db), user: User =
                         "export_fields": _grant_fields(grant, "export_fields")} for grant, target in grants]}
 
 
+def _ig_visible(db, org_id, access, user=None) -> bool:
+    from app.services.volt import ig_outreach as _igo
+    return _igo.visible(db, org_id, access, user)
+
+
 @ops_router.get("/{org_id}")
 def ops_home(org_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     access = C.require_staff(db, user, org_id, applicant_read=True)
@@ -571,6 +576,7 @@ def ops_home(org_id: str, request: Request, db: Session = Depends(get_db), user:
                         "profile_required_docs": C.loads(prog.profile_required_docs, [])},
             "access": access, "me": {"email": user.email, "full_name": user.full_name},
             "dev_principal": _dev_principal(db, user, org_id),
+            "ig_outreach": _ig_visible(db, org_id, access, user),
             "projects": [C.project_dict(p) for p in C.projects(db, org_id)],
             "overview": reports.overview(db, org_id, f), "leaderboard": reports.leaderboard(db, org_id, f),
             "filters": {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in f.items()},
@@ -1106,3 +1112,8 @@ from app.routers import volt_applicants_router as _applicants  # noqa: E402
 
 public_router.include_router(_applicants.public_router)
 ops_router.include_router(_applicants.ops_router)
+
+# Instagram outreach (2026-11-29): owner preview until staff_visible is on.
+from app.routers import volt_ig_outreach_router as _ig  # noqa: E402
+
+ops_router.include_router(_ig.ops_router)
