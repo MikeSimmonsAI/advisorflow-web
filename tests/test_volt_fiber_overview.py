@@ -22,7 +22,7 @@ def test_apply_now_everywhere_and_single_target():
 
 
 def test_portal_uses_overview_and_no_confirmation_screen():
-    assert "<FiberOverview" in PORTAL and "function FiberOpportunity" not in PORTAL
+    assert "<V10Fiber" in PORTAL and "function FiberOpportunity" not in PORTAL
     assert "Opening Fiber Sales" not in PORTAL
     assert "volt.fiberSalesClick()" in PORTAL and "window.location.assign(r.url)" in PORTAL
 
