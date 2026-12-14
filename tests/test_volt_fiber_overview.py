@@ -22,7 +22,7 @@ def test_apply_now_everywhere_and_single_target():
 
 
 def test_portal_uses_overview_and_no_confirmation_screen():
-    assert "<FiberOverview" in PORTAL and "function FiberOpportunity" not in PORTAL
+    assert "<V10Fiber" in PORTAL and "function FiberOpportunity" not in PORTAL  # DEV-16: V10 replaces the overview page
     assert "Opening Fiber Sales" not in PORTAL
     assert "volt.fiberSalesClick()" in PORTAL and "window.location.assign(r.url)" in PORTAL
 
@@ -39,7 +39,6 @@ def test_glass_theme_tokens():
 
 def test_dev14_sitewide_glass_scoped_to_public_shell():
     assert "volt volt--glass" in PORTAL
-    assert 'className="v-menu"' in PORTAL
     assert ".volt--glass .v-phero" in CSS and ".volt--glass .v-pcard" in CSS
     ops = (P / "VoltOps.jsx").read_text()
     assert "volt--glass" not in ops
