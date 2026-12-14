@@ -21,9 +21,10 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import { setVoltToken, useVoltTitle, volt, voltToken } from './voltApi'
 import ApplicationSteps, { DocRow } from './VoltApplication'
 import { ApplyDialog, TalentDialog } from './VoltDialogs'
-import FiberOverview from './FiberOverview'
+import { UP, V10Fiber, V10FiveG, V10Home, V10Shocks } from './VoltV10Pages'
 import MyApplication, { SupportPage } from './VoltMyApplication'
 import './volt.css'
+import './voltV10.css'
 
 // Referrals are not launching (2026-11-06): any saved invite from an older
 // visit is dropped, and an old ?ref= link is an ordinary visit.
@@ -39,47 +40,39 @@ export function Wordmark({ to = '/volt' }) {
   )
 }
 
-function Shell({ children, signedIn, onSignOut, onApply, showApply, onTalent }) {
+function Shell({ children, signedIn, onSignOut, onTalent }) {
+  const [menu, setMenu] = useState(false)
   const { pathname } = useLocation()
-  const fullWidth = /^\/volt(\/projects\/(fiber|aca))?\/?$/.test(pathname)
+  useEffect(() => { setMenu(false) }, [pathname])
+  const on = (re) => (re.test(pathname) ? 'active' : undefined)
   return (
-    <div className={`volt volt--glass${showApply ? ' volt--applybar' : ''}`}>
-      <header className="v-head v-head--sticky">
-        <div className="v-wrap">
-          <Wordmark />
-          <nav aria-label="Applicant">
-            {showApply && <Link className="v-navlink" to="/volt#projects">Opportunities</Link>}
-            {showApply && <Link className="v-navlink" to="/volt#why">Why VOLT</Link>}
+    <div className="volt volt--v10">
+      <header className="site-header">
+        <div className="shell head-inner">
+          <Link to="/volt" aria-label="VOLT Marketing home"><img className="logo" alt="VOLT Marketing" src={`${UP}/volt-logo-chrome.webp`} /></Link>
+          <button type="button" className="mobile-btn" aria-expanded={menu} aria-controls="mainNav" onClick={() => setMenu((m) => !m)}>☰ Menu</button>
+          <nav id="mainNav" className={`nav${menu ? ' open' : ''}`} aria-label="Main navigation">
+            <Link to="/volt" className={on(/^\/volt\/?$/)}>Home</Link>
+            <Link to="/volt/projects/fiber" className={on(/^\/volt\/projects\/fiber/)}>T-Fiber</Link>
+            <Link to="/volt/projects/5g" className={on(/^\/volt\/projects\/5g/)}>5G Home Internet</Link>
+            <Link to="/volt/teams/shocks" className={on(/^\/volt\/teams/)}>Our Teams</Link>
             {signedIn ? (
               <>
-                <Link className="v-btn v-btn--ghost v-btn--sm" to="/volt/me">My Application</Link>
-                <button type="button" className="v-btn v-btn--ghost v-btn--sm" onClick={onSignOut}>Sign out</button>
+                <Link to="/volt/me" className={on(/^\/volt\/me/)}>My Application</Link>
+                <button type="button" className="nav-quiet" onClick={onSignOut}>Sign out</button>
               </>
-            ) : (
-              <Link className="v-btn v-btn--ghost v-btn--sm" to="/volt/sign-in">Sign In</Link>
-            )}
-            {showApply && <button type="button" className="v-btn v-btn--red v-btn--sm v-apply-head" onClick={onApply} data-apply="header">Apply Now</button>}
-            <details className="v-menu">
-              <summary aria-label="Menu">Menu</summary>
-              <div className="v-menu-panel" onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
-                <Link to="/volt#projects">Opportunities</Link>
-                <Link to="/volt#why">Why VOLT</Link>
-                {signedIn ? <Link to="/volt/me">My Application</Link> : <Link to="/volt/sign-in">Sign In</Link>}
-              </div>
-            </details>
+            ) : <Link to="/volt/sign-in" className={on(/^\/volt\/sign-in/)}>Sign In</Link>}
+            <Link className="cta small v-apply-head" to="/volt/apply/fiber" data-apply="header">Apply Now <span aria-hidden="true">→</span></Link>
           </nav>
         </div>
       </header>
-      <main className={`v-wrap${fullWidth ? ' v-wrap--fiber' : ''}`} style={{ flex: 1 }}>{children}</main>
-      <footer className="v-foot">
-        <div className="v-wrap"><span>VOLT Marketing · Vision · Ownership · Leadership · Tenacity<br /><span className="v-foot-note">Photos on this site are illustrative.</span></span>
-          <span>{onTalent && <button type="button" className="v-btn v-btn--link v-foot-link" onClick={onTalent}>Get Future Opportunities</button>} Need help? <a href={`mailto:${VOLT_SUPPORT_EMAIL}`}>{VOLT_SUPPORT_EMAIL}</a></span></div>
-      </footer>
-      {showApply && (
-        <div className="v-applybar" role="region" aria-label="Apply">
-          <button type="button" className="v-btn v-btn--red" onClick={onApply} data-apply="bar">Apply Now</button>
+      <main className="v10-main">{children}</main>
+      <footer className="site-footer">
+        <div className="shell foot-inner">
+          <span>© VOLT Marketing · Vision · Ownership · Leadership · Tenacity<br />Photos on this site are illustrative.</span>
+          <span className="foot-links">{onTalent && <button type="button" className="v-btn v-btn--link v-foot-link" onClick={() => onTalent('footer')}>Get Future Opportunities</button>} Need help? <a href={`mailto:${VOLT_SUPPORT_EMAIL}`}>{VOLT_SUPPORT_EMAIL}</a></span>
         </div>
-      )}
+      </footer>
     </div>
   )
 }
@@ -93,269 +86,39 @@ function Alert({ kind = 'err', children }) {
   return <div className={`v-alert v-alert--${kind}`} role={kind === 'err' ? 'alert' : 'status'}>{children}</div>
 }
 
-function Home({ portal, signedIn, onApply, onTalent }) {
+function Home({ signedIn, portal }) {
   const loc = useLocation()
   const navigate = useNavigate()
   useEffect(() => {
-    // Header "Opportunities" / "Why VOLT" and hero "Explore Opportunities".
+    // An old ?project= link lands on that project's ordinary application (never ACA: closed to new applicants).
+    const p = new URLSearchParams(loc.search).get('project')
+    if (p && publicProjects(portal.open_projects).some((x) => x.key === p)) navigate(`/volt/apply/${p}`, { replace: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     const id = (loc.hash || '').slice(1)
     if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30)
   }, [loc.hash])
-  useEffect(() => {
-    // An old project link lands on that project's ordinary application.
-    const q = new URLSearchParams(loc.search)
-    const p = q.get('project')
-    if (p && portal.open_projects.some((x) => x.key === p)) navigate(`/volt/apply/${p}`, { replace: true })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const projects = orderedProjects(portal.open_projects)
-  return (
-    <div className="v5" data-v5="home">
-      <section className="v5-hero" aria-labelledby="v-home-title">
-        <div className="v5-wrap v5-hero-grid">
-          <div>
-            <span className="v5-announce">Real opportunities. Real growth.</span>
-            <h1 id="v-home-title" className="v5-title">Your next move <em>starts here.</em></h1>
-            <p className="v5-lede">Explore people-first opportunities with VOLT Marketing. Find the right fit, understand what the work involves, and take your next step with confidence.</p>
-            <div className="v5-actions">
-              <Link className="v5-btn v5-btn--primary" to="/volt#projects" data-explore-all>Explore Opportunities ↗</Link>
-              <Link className="v5-btn v5-btn--outline" to="/volt#why">Why VOLT ↓</Link>
-            </div>
-            <ul className="v5-trust"><li>Clear next steps</li><li>People-focused work</li><li>Room to grow</li></ul>
-            <p className="v5-signin">
-              {signedIn ? <Link to="/volt/me">Go to My Application →</Link> : <>Already applied? <Link to="/volt/sign-in">Sign In</Link> to resume.</>}
-            </p>
-          </div>
-          <div className="v5-stage" role="img" aria-label="Layered translucent VOLT design: Explore your path. Discover. Connect. Grow.">
-            <span className="v5-stage-lines" aria-hidden="true" />
-            <div className="v5-stage-a" aria-hidden="true"><b>EXPLORE YOUR PATH</b><h3>Work that moves<br />you forward.</h3><p>Two different opportunities.<br />One place to start.</p></div>
-            <div className="v5-stage-b" aria-hidden="true"><strong>Discover. Connect. Grow.</strong><p>See what fits you. We’ll show you how to take the next step.</p></div>
-          </div>
-        </div>
-      </section>
-
-      <section className="v5-section v5-soft" id="projects" aria-labelledby="v5-opps-title">
-        <div className="v5-wrap">
-          <div className="v5-top">
-            <div><span className="v5-eyebrow">Choose your opportunity</span><h2 id="v5-opps-title" className="v5-h2">Find work that <span className="v5-red">fits you.</span></h2></div>
-            <p className="v5-desc">Two different paths, each with a clear overview so you can decide before applying.</p>
-          </div>
-          <div className="v5-tiles">
-            {projects.map((p) => (
-              <article className={`v5-tile v5-tile--${p.key}`} key={p.key} data-project={p.key}>
-                <span className="v5-tag">{p.key === 'fiber' ? 'Fiber D2D Sales' : p.key === 'aca' ? 'ACA Healthcare Outreach' : p.name}</span>
-                <h3>{TILE[p.key]?.h || p.name}</h3>
-                <p>{TILE[p.key]?.t || p.summary}</p>
-                <div className="v5-tile-actions">
-                  <Link className={`v5-btn ${p.key === 'aca' ? 'v5-btn--black' : 'v5-btn--primary'}`} to={`/volt/projects/${p.key}`} data-explore={p.key}>{TILE[p.key]?.cta || 'Explore'} ↗</Link>
-                  <Link className="v5-link" to={`/volt/apply/${p.key}`} data-apply-card={p.key}>{signedIn ? 'Apply / resume' : 'Apply Now'}</Link>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="v5-section" id="why" data-why-volt aria-labelledby="v5-why-title">
-        <div className="v5-wrap">
-          <div className="v5-top">
-            <div><span className="v5-eyebrow">The VOLT difference</span><h2 id="v5-why-title" className="v5-h2">The right opportunity.<br /><span className="v5-red">A clearer path.</span></h2></div>
-            <p className="v5-desc">Straightforward information and a simple path forward, without making you guess what comes next.</p>
-          </div>
-          <ol className="v5-features">
-            {WHY_VOLT.map(([n, label, t, d]) => (
-              <li className="v5-feature" key={n}><span className="v5-num">{n} / {label}</span><h3>{t}</h3><p>{d}</p></li>
-            ))}
-          </ol>
-          <p className="v5-values-line" aria-label="VOLT values: Vision, Ownership, Leadership, Tenacity"><span>Vision</span> / <span>Ownership</span> / <span>Leadership</span> / <span>Tenacity</span></p>
-        </div>
-      </section>
-
-      <section className="v5-band" data-closing aria-labelledby="v5-close-title">
-        <div className="v5-wrap v5-band-grid">
-          <div>
-            <span className="v5-announce">Start with VOLT</span>
-            <h2 id="v5-close-title">Ready to see what’s possible?</h2>
-            <p>Choose an opportunity and learn what comes next.</p>
-          </div>
-          <div className="v5-band-actions">
-            <Link className="v5-btn v5-btn--light" to="/volt#projects">Explore Opportunities ↗</Link>
-            <button type="button" className="v5-btn v5-btn--outline" onClick={onTalent} data-talent="section">Get Future Opportunities</button>
-          </div>
-        </div>
-      </section>
-      {portal.past_projects.map((p) => (
-        <section className="v-card v-past" key={p.key} data-project={p.key}>
-          <div><span className="v-mono">Past project</span><h3>{p.name}</h3></div>
-          <span className="v-tag v-tag--black">Recruiting closed</span>
-        </section>
-      ))}
-    </div>
-  )
+  return <V10Home signedIn={signedIn} />
 }
 
-const TILE = {
-  fiber: { h: 'There’s a market at every door.', t: 'Talk to homeowners, explain fiber options, and build your skills in face-to-face sales.', cta: 'Explore Fiber Sales' },
-  aca: { h: 'Connect people with coverage.', t: 'Help people learn about healthcare coverage options and take their next steps. No insurance license required for this outreach role.', cta: 'Explore ACA Outreach' },
-}
+// ACA is closed to new public applicants (DEV-16). Existing ACA records,
+// applications and the backend are untouched; those applicants still reach
+// theirs through My Application.
+const HIDDEN_PUBLIC = ['aca']
+const publicProjects = (list) => list.filter((p) => !HIDDEN_PUBLIC.includes(p.key))
 
-// The approved mockup leads with Fiber D2D Sales, then ACA.
-const CARD_ORDER = ['fiber', 'aca']
-function orderedProjects(list) {
-  return [...list].sort((a, b) => {
-    const ia = CARD_ORDER.indexOf(a.key), ib = CARD_ORDER.indexOf(b.key)
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
-  })
-}
-
-// ── Why VOLT (homepage, V5): Discover / Connect / Grow ─────────────────────
-// Company-wide only; nothing implies every opportunity involves travel or
-// door-to-door sales.
-const WHY_VOLT = [
-  ['01', 'DISCOVER', 'Understand the work', 'Explore the role and what a typical opportunity involves before making a decision.'],
-  ['02', 'CONNECT', 'Take the next step', 'Follow a clear application or outreach process suited to the opportunity you choose.'],
-  ['03', 'GROW', 'Build useful skills', 'Develop communication, follow-through, and confidence as you gain experience.'],
-]
-
-// ── ACA Explore (V5 design) ──────────────────────────────────────────────────
-// Outreach, not sales. No promise of free care or guaranteed eligibility;
-// outreach workers are not described as licensed or certified assisters and
-// never recommend plans or enroll people. Every Apply Now goes to the real
-// ACA recruitment application at /volt/apply/aca.
-const VOLT_VALUES = [
-  ['V', 'Vision', 'Know why the work matters.'],
-  ['O', 'Ownership', 'Follow through with care.'],
-  ['L', 'Leadership', 'Set a positive example.'],
-  ['T', 'Tenacity', 'Keep learning and improving.'],
-]
-const ACA_STEPS = [
-  ['01', 'Start a conversation', 'Meet people, listen to their questions, and explain the purpose of ACA outreach.'],
-  ['02', 'Share clear information', 'Explain general healthcare coverage options and direct people to appropriate enrollment assistance.'],
-  ['03', 'Support the next step', 'Help interested people connect with qualified assistance and follow the approved outreach process.'],
-]
-const ACA_FIT = [
-  'Comfortable starting and guiding conversations',
-  'Patient when explaining unfamiliar information',
-  'Organized and accurate with follow-up details',
-  'Willing to learn scripts, boundaries, and best practices',
-]
-const ACA_FAQ = [
-  ['Do I need an insurance license?', 'No insurance license is required for this outreach role. Licensed insurance activities must be handled by appropriately authorized professionals.'],
-  ['Will I sell insurance?', 'No. VOLT does not sell insurance through this role. The outreach role focuses on general information, collecting interest where permitted, and connecting people to enrollment assistance.'],
-  ['Are free plans guaranteed?', 'No. Eligibility, available plans, premiums, and assistance depend on location and each person’s circumstances.'],
-  ['How do I get started?', 'Select Apply Now to begin the VOLT recruitment process for this outreach opportunity.'],
-]
-
-function AcaOpportunity({ p, onTalent }) {
-  const open = p?.recruiting !== false
-  const apply = (where, cls = 'v5-btn--primary') => (open
-    ? <Link className={`v5-btn ${cls}`} to={`/volt/apply/${p.key}`} data-apply={where}>Apply Now ↗</Link>
-    : null)
-  return (
-    <div className="v-opp v5" data-opportunity="aca">
-      <section className="v5-hero v5-hero--aca" aria-labelledby="v5-aca-title">
-        <div className="v5-wrap v5-aca-grid">
-          <div>
-            <span className="v5-announce">ACA Healthcare Outreach</span>
-            <h1 id="v5-aca-title" className="v5-title v5-title--aca">Connect people <em>with coverage.</em></h1>
-            <p className="v5-lede">Help eligible people explore healthcare coverage options and understand how to take the next step. This is a community outreach role, not an insurance sales role.</p>
-            <div className="v5-actions">
-              {apply('project')}
-              <a className="v5-btn v5-btn--outline" href="#aca-how">Explore the Role ↓</a>
-            </div>
-            {!open && <p className="v5-lede">This project is no longer accepting applications.</p>}
-            <ul className="v5-trust"><li>People-first communication</li><li>No insurance license required</li></ul>
-          </div>
-          <aside className="v5-side" aria-label="About this outreach role">
-            <div className="v5-side-icon" aria-hidden="true">✦</div>
-            <span className="v5-pill">OUTREACH • NOT INSURANCE SALES</span>
-            <h3>Make the information easier to understand.</h3>
-            <p>Start conversations. Explain available next steps. Help people connect with appropriate resources and enrollment assistance.</p>
-            <p className="v5-fine">Eligibility, plan availability and costs depend on each person’s circumstances. VOLT does not sell insurance.</p>
-          </aside>
-        </div>
-      </section>
-
-      <section className="v5-section v5-soft" id="aca-how" data-pillar="work" aria-labelledby="v5-how-title">
-        <div className="v5-wrap">
-          <div className="v5-top">
-            <div><span className="v5-eyebrow">01 / How the work happens</span><h2 id="v5-how-title" className="v5-h2">A simple process.<br /><span className="v5-red">A meaningful conversation.</span></h2></div>
-            <p className="v5-desc">The role is about connecting people to information and next-step support, not recommending insurance plans.</p>
-          </div>
-          <ol className="v5-steps">
-            {ACA_STEPS.map(([n, t, d]) => <li className="v5-step" key={n}><span aria-hidden="true">{n}</span><h3>{t}</h3><p>{d}</p></li>)}
-          </ol>
-          {open && <div className="v5-center">{apply('steps')}</div>}
-        </div>
-      </section>
-
-      <section className="v5-section" data-pillar="who" aria-labelledby="v5-who-title">
-        <div className="v5-wrap v5-split">
-          <div className="v5-abstract" aria-hidden="true"><span className="v5-orb" /><div className="v5-glass-note">Clear conversations.<br />Confident next steps.</div></div>
-          <div className="v5-panel">
-            <span className="v5-eyebrow">02 / Who this is for</span>
-            <h2 id="v5-who-title" className="v5-h2 v5-h2--sm">Bring your people skills.</h2>
-            <p className="v5-desc">You don’t need to be an insurance agent to perform approved community outreach activities.</p>
-            <ul className="v5-bullets">{ACA_FIT.map((t) => <li key={t}>{t}</li>)}</ul>
-            {apply('who', 'v5-btn--black')}
-          </div>
-        </div>
-      </section>
-
-      <section className="v5-section v5-soft" data-volt-meaning aria-labelledby="v5-values-title">
-        <div className="v5-wrap">
-          <div className="v5-top">
-            <div><span className="v5-eyebrow">03 / Our values</span><h2 id="v5-values-title" className="v5-h2">What VOLT stands for.</h2></div>
-            <p className="v5-desc">These principles guide the way we work with communities and each other.</p>
-          </div>
-          <div className="v5-values">
-            {VOLT_VALUES.map(([l, w, d]) => <article className="v5-value" key={l} data-letter={l}><b aria-hidden="true">{l}</b><h3>{w}</h3><p>{d}</p></article>)}
-          </div>
-        </div>
-      </section>
-
-      <section className="v5-section" aria-labelledby="v5-faq-title">
-        <div className="v5-wrap">
-          <div className="v5-top"><div><span className="v5-eyebrow">04 / Common questions</span><h2 id="v5-faq-title" className="v5-h2">Know before you apply.</h2></div></div>
-          <div className="v5-qa">
-            {ACA_FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
-          </div>
-        </div>
-      </section>
-
-      <section className="v5-section v5-soft" aria-labelledby="v5-join-title">
-        <div className="v5-wrap">
-          <div className="v5-cta">
-            <span className="v5-announce">05 / Join the team</span>
-            <h2 id="v5-join-title" className="v5-h2">Ready to make your next move?</h2>
-            <p>Bring your communication skills to a role focused on helping people understand their options.</p>
-            <div className="v5-actions v5-actions--center">
-              {apply('close')}
-              {onTalent && <button type="button" className="v5-btn v5-btn--outline" onClick={onTalent} data-talent="opportunity">Get Future Opportunities</button>}
-            </div>
-          </div>
-          <p className="v5-back"><Link to="/volt">← All opportunities</Link></p>
-        </div>
-      </section>
-    </div>
-  )
-}
-
-function ProjectPage({ portal, onTalent }) {
+function ProjectPage({ portal }) {
   const { projectKey } = useParams()
-  const p = [...portal.open_projects, ...portal.past_projects].find((x) => x.key === projectKey)
+  const p = publicProjects([...portal.open_projects, ...portal.past_projects]).find((x) => x.key === projectKey)
   if (!p) return <Navigate to="/volt" replace />
-  if (p.key === 'fiber') return <FiberOverview p={p} onTalent={onTalent} />
-  if (p.key === 'aca') return <AcaOpportunity p={p} onTalent={onTalent} />
+  if (p.key === 'fiber') return <V10Fiber open={p.recruiting !== false} />
   return (
-    <div className="v-page" style={{ maxWidth: 720 }}>
-      <Link to="/volt" className="v-btn v-btn--line v-btn--sm">← All opportunities</Link>
-      <div className="v-row" style={{ marginTop: 16 }}><span className="v-icon" aria-hidden="true">{p.icon}</span>
-        <span className={`v-tag ${p.recruiting ? '' : 'v-tag--black'}`}>{p.recruiting ? '● Recruiting' : 'Recruiting closed'}</span></div>
-      <h1 style={{ fontSize: 'clamp(32px,5vw,48px)', letterSpacing: '-.05em', margin: '10px 0' }}>{p.name}</h1>
-      <p style={{ fontSize: 18 }}>{p.summary}.</p>
-      {PROJECT_DETAIL[p.key] && <p className="v-muted" style={{ marginTop: 10 }}>{PROJECT_DETAIL[p.key]}</p>}
+    <div className="v10-in-app" style={{ maxWidth: 720 }}>
+      <Link to="/volt" className="back-link">← All opportunities</Link>
+      <h1 className="display" style={{ marginTop: 16 }}>{p.name}</h1>
+      <p style={{ fontSize: 18, marginTop: 12 }}>{p.summary}.</p>
       {p.recruiting
-        ? <Link className="v-btn v-btn--red v-btn--lg" to={`/volt/apply/${p.key}`} style={{ marginTop: 18 }} data-apply="project">Apply Now</Link>
+        ? <Link className="cta" to={`/volt/apply/${p.key}`} style={{ marginTop: 18 }} data-apply="project">Apply Now</Link>
         : <p style={{ marginTop: 18 }}>This project is no longer accepting applications.</p>}
     </div>
   )
@@ -389,9 +152,10 @@ function ProfileFields({ v, set, errs, withEmail, withPassword }) {
 function Apply({ portal, me, reload }) {
   const { projectKey } = useParams()
   const navigate = useNavigate()
-  const project = [...portal.open_projects, ...portal.past_projects].find((p) => p.key === projectKey)
-  const signedIn = !!voltToken()
   const existing = me?.applications?.find((a) => a.project?.key === projectKey)
+  // ACA is closed to new public applicants; people who already have an ACA application keep it.
+  const project = (existing ? [...portal.open_projects, ...portal.past_projects] : publicProjects([...portal.open_projects, ...portal.past_projects])).find((p) => p.key === projectKey)
+  const signedIn = !!voltToken()
   const [v, setV] = useState({})
   const [errs, setErrs] = useState({})
   const [err, setErr] = useState('')
@@ -416,7 +180,7 @@ function Apply({ portal, me, reload }) {
     if (fiberReady && !handoff.current) { handoff.current = true; goFiber() }
   }, [fiberReady, goFiber])
   useEffect(() => { if (existing && !isFiber) navigate(afterSignup(existing.id), { replace: true }) }, [existing, isFiber, navigate]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!project) return <div className="v-page"><Alert>That project was not found. <Link to="/volt">See open projects</Link></Alert></div>
+  if (!project) return <div className="v-page"><Alert>That project was not found. <Link to="/volt">See open opportunities</Link></Alert></div>
   if (!project.recruiting) {
     return (
       <div className="v-page"><div className="v-panel"><span className="v-mono">Past project</span><h2>{project.name}</h2>
@@ -574,18 +338,9 @@ export default function VoltPortal() {
     await volt.logout()
     setVoltToken(null); setMe(null); navigate('/volt')
   }
-  // Apply Now / Get Future Opportunities. The persistent Apply action lives on
-  // the public and dashboard screens only - never over an application's own
-  // Back / Next / Submit controls, sign-in or registration.
+  // Apply Now (header): the T-Fiber account signup. 5G has no application yet.
   const [dialog, setDialog] = useState(null)
   const path = loc.pathname.replace(/\/+$/, '') || '/volt'
-  const projectMatch = path.match(/^\/volt\/projects\/([^/]+)$/)
-  const showApply = path === '/volt' || !!projectMatch
-  function openApply() {
-    const key = projectMatch && portal?.open_projects.some((x) => x.key === projectMatch[1]) ? projectMatch[1] : null
-    if (key) { navigate(`/volt/apply/${key}`); return }        // on a project page: that application
-    setDialog('apply')
-  }
   const [talentSource, setTalentSource] = useState('portal')
   function openTalent(source = 'portal') {
     autoTalentDone = true                       // a manual open counts as shown
@@ -613,10 +368,13 @@ export default function VoltPortal() {
   if (!portal) return <Shell><div className="v-page"><Alert>{err || 'The recruiting portal is unavailable right now.'}</Alert></div></Shell>
   const needAuth = (el) => (voltToken() ? el : <Navigate to={`/volt/sign-in?next=${encodeURIComponent(loc.pathname)}`} replace />)
   return (
-    <Shell signedIn={signedIn} onSignOut={signOut} showApply={showApply} onApply={openApply} onTalent={openTalent}>
+    <Shell signedIn={signedIn} onSignOut={signOut} onTalent={openTalent}>
       <Routes>
-        <Route index element={<Home portal={portal} signedIn={signedIn} onApply={openApply} onTalent={openTalent} />} />
-        <Route path="projects/:projectKey" element={<ProjectPage portal={portal} onTalent={openTalent} />} />
+        <Route index element={<Home signedIn={signedIn} portal={portal} />} />
+        <Route path="projects/5g" element={<V10FiveG />} />
+        <Route path="teams/shocks" element={<V10Shocks open={portal.open_projects.some((x) => x.key === 'fiber')} />} />
+        <Route path="teams" element={<Navigate to="/volt/teams/shocks" replace />} />
+        <Route path="projects/:projectKey" element={<ProjectPage portal={portal} />} />
         <Route path="apply/:projectKey" element={<Apply portal={portal} me={me} reload={reload} />} />
         <Route path="sign-in" element={<SignIn reload={reload} />} />
         <Route path="me" element={needAuth(<MyApplication me={me} reload={reload} portal={portal} />)} />
@@ -626,11 +384,11 @@ export default function VoltPortal() {
         <Route path="*" element={<Navigate to="/volt" replace />} />
       </Routes>
       {dialog === 'apply' && (
-        <ApplyDialog projects={portal.open_projects} onClose={() => setDialog(null)} onTalent={() => openTalent()}
+        <ApplyDialog projects={publicProjects(portal.open_projects)} onClose={() => setDialog(null)} onTalent={() => openTalent()}
                      onPick={(k) => { setDialog(null); navigate(`/volt/apply/${k}`) }} />
       )}
       {dialog === 'talent' && (
-        <TalentDialog projects={portal.open_projects} source={talentSource}
+        <TalentDialog projects={publicProjects(portal.open_projects)} source={talentSource}
                       onClose={() => setDialog(null)}
                       onBrowse={() => setDialog('apply')} />
       )}
