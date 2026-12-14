@@ -1,0 +1,191 @@
+/* DEV-16: VOLT V10 (black / red / chrome). Scoped under .volt--v10 so nothing leaks outside /volt.
+   Generated from the approved V10 demo, then extended below for the app (forms, dashboards, mobile). */
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,800;1,900&family=Permanent+Marker&display=swap');
+.volt--v10{--red:#ff173d;--red2:#e10024;--white:#f9f8fb;--dark:#08080c;--muted:#bfc0c7;--line:rgba(255,255,255,.13)}
+.volt--v10 *{box-sizing:border-box}
+.volt--v10,html:has(.volt--v10){scroll-behavior:smooth}
+.volt--v10{margin:0;background:#08080b;color:var(--white);font-family:Inter,Arial,sans-serif;overflow-x:hidden}
+.volt--v10 button,.volt--v10 a{font:inherit}
+.volt--v10 button{cursor:pointer}
+.volt--v10 a{color:inherit;text-decoration:none}
+.volt--v10 button:focus-visible,.volt--v10 a:focus-visible{outline:3px solid #fff;outline-offset:4px}
+.volt--v10:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 89% 31%,rgba(219,0,41,.14),transparent 36%),radial-gradient(ellipse at 7% 75%,rgba(130,0,20,.11),transparent 35%)}
+.volt--v10 .shell{max-width:1300px;margin:auto;padding:0 28px}
+.volt--v10 .site-header{position:sticky;top:0;z-index:30;background:rgba(6,6,10,.88);border-bottom:1px solid rgba(255,255,255,.12);backdrop-filter:blur(18px)}
+.volt--v10 .head-inner{height:91px;display:flex;align-items:center;gap:30px}
+.volt--v10 .logo{display:block;width:217px;height:75px;object-fit:contain;object-position:left center}
+.volt--v10 .nav{margin-left:auto;display:flex;align-items:center;gap:29px}
+.volt--v10 .nav a{font-size:13px;font-weight:750;white-space:nowrap;padding:12px 0;opacity:.92;position:relative}
+.volt--v10 .nav a.active:after,.volt--v10 .nav a:hover:after{content:"";position:absolute;bottom:0;left:0;right:0;height:3px;background:var(--red);box-shadow:0 0 9px var(--red)}
+.volt--v10 .cta,.volt--v10 .ghost{display:inline-flex;align-items:center;justify-content:center;gap:12px;border-radius:999px;min-height:52px;padding:13px 28px;font-size:15px;font-weight:850;transition:transform .2s,box-shadow .2s;border:0}
+.volt--v10 .cta{background:linear-gradient(180deg,#ff2046,#c80022);color:#fff;border:1px solid #ff8a9a;box-shadow:inset 0 1px 1px #ffe1e3aa,0 0 0 2px #f100283f,0 0 22px #ed002c85}
+.volt--v10 .cta:hover,.volt--v10 .ghost:hover{transform:translateY(-2px)}
+.volt--v10 .cta:hover{box-shadow:0 0 30px #ed002ca6}
+.volt--v10 .ghost{color:#fff;background:rgba(255,255,255,.045);border:1.5px solid rgba(255,255,255,.76)}
+.volt--v10 .cta.small{min-height:45px;padding:11px 22px;font-size:13px}
+.volt--v10 .mobile-btn{display:none;margin-left:auto;background:transparent;border:1px solid #fff5;color:white;border-radius:10px;padding:10px 13px}
+.volt--v10 .hero{position:relative;min-height:595px;padding:62px 0 50px;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 72% 55%,rgba(188,0,32,.2),transparent 43%),linear-gradient(110deg,#09090b 27%,#13060c 100%)}
+.volt--v10 .hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#08080b 0%,transparent 75%),repeating-linear-gradient(135deg,transparent 0 100px,rgba(255,255,255,.007) 101px 102px);z-index:-2}
+.volt--v10 .hero:after{content:"";position:absolute;bottom:-190px;right:-100px;height:360px;width:800px;border:2px solid #c20b3580;border-radius:50%;transform:rotate(-19deg);filter:drop-shadow(0 0 12px #ef053a);z-index:-1}
+.volt--v10 .hero-grid{display:grid;grid-template-columns:1.05fr .95fr;align-items:center;gap:35px;position:relative}
+.volt--v10 .hero-copy{position:relative;z-index:2}
+.volt--v10 .eyebrow{display:flex;align-items:center;gap:14px;letter-spacing:.41em;font-size:11px;font-weight:800;margin-bottom:20px;color:#f0e8eb}
+.volt--v10 .eyebrow:before,.volt--v10 .eyebrow:after{content:"";display:inline-block;height:3px;width:20px;background:#ff1741;box-shadow:0 0 12px #f12}
+.volt--v10 .display{font-family:'Barlow Condensed',Impact,'Arial Narrow',sans-serif;font-size:clamp(67px,8vw,116px);font-weight:900;line-height:.79;letter-spacing:-.035em;font-style:italic;margin:0;text-transform:uppercase;text-shadow:0 2px 0 #a8a8ae,0 7px 10px #000}
+.volt--v10 .display span{display:block}
+.volt--v10 .script{font-family:'Permanent Marker','Brush Script MT',cursive;color:#ff1235;letter-spacing:-.065em;font-weight:400;text-transform:uppercase;text-shadow:0 3px 0 #8c001b,0 0 16px #ff163770;font-style:normal;transform:rotate(-5deg);position:relative;display:inline-block;line-height:1.06}
+.volt--v10 .script:after{content:"";position:absolute;left:3%;right:-5%;bottom:-5px;height:7px;transform:rotate(-2deg);background:#fb0d33;clip-path:polygon(0 26%,90% 0,100% 50%,10% 90%);box-shadow:0 0 14px #f03}
+.volt--v10 .hero .script{font-size:clamp(77px,9vw,130px);margin:5px 0 11px}
+.volt--v10 .lead{font-size:16px;line-height:1.65;color:#e3dfe3;max-width:500px;margin:22px 0 28px}
+.volt--v10 .actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.volt--v10 .art-wrap{position:relative;align-self:stretch;min-height:465px;display:flex;align-items:center;justify-content:center}
+.volt--v10 .art-wrap img{max-height:550px;width:100%;height:100%;object-fit:cover;object-position:center 42%;filter:drop-shadow(0 0 48px #cf032e40);mask-image:linear-gradient(to bottom,transparent 0%,black 12%,black 83%,transparent 100%)}
+.volt--v10 .art-wrap:after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 50%,transparent 42%,#0e080b 78%);pointer-events:none}
+.volt--v10 .crown{display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 6px #ff214d);flex-shrink:0}
+.volt--v10 .crown.top{position:absolute;left:60%;top:-23px;transform:rotate(9deg)}
+.volt--v10 .strip{position:relative;z-index:2;margin-top:-8px;padding-bottom:32px}
+.volt--v10 .op-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.volt--v10 .op-card{position:relative;min-height:205px;text-align:left;padding:28px 26px;border-radius:20px;background:linear-gradient(145deg,rgba(45,10,21,.82),rgba(12,9,15,.93));border:1px solid #fd355d;box-shadow:inset 0 0 0 1px #ffffff13,0 0 15px #f30a3945,0 16px 35px #0007;display:flex;flex-direction:column;align-items:flex-start;transition:transform .2s,box-shadow .2s;color:white}
+.volt--v10 .op-card:hover{transform:translateY(-5px);box-shadow:0 0 29px #ff164f80}
+.volt--v10 .card-symbol{font-size:36px;color:#ff1755;line-height:1;margin-bottom:13px;text-shadow:0 0 14px #ef0a46}
+.volt--v10 .op-card h3{font-family:'Barlow Condensed',Impact,sans-serif;font-weight:800;font-style:italic;letter-spacing:-.015em;font-size:30px;line-height:1;margin:0 0 12px}
+.volt--v10 .op-card p{font-size:13px;line-height:1.55;color:#e3dce2;max-width:280px;margin:0}
+.volt--v10 .card-arrow{position:absolute;right:22px;bottom:26px;height:38px;width:38px;display:grid;place-items:center;border:1px solid #fc4470;border-radius:50%;font-size:20px;color:#fff;background:#cf0b36;box-shadow:0 0 13px #ed0039}
+.volt--v10 .section{padding:88px 0}
+.volt--v10 .section.alt{background:#f8f7f9;color:#15141a}
+.volt--v10 .section h2{font-family:'Barlow Condensed',Impact,sans-serif;font-size:clamp(46px,6vw,76px);line-height:.98;letter-spacing:-.02em;font-weight:850;margin:0 0 16px;text-transform:uppercase;font-style:italic}
+.volt--v10 .section-desc{color:#bcb7c1;max-width:640px;line-height:1.7;font-size:16px}
+.volt--v10 .alt .section-desc{color:#55525c}
+.volt--v10 .title-red{color:#f5153d}
+.volt--v10 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:34px}
+.volt--v10 .step{border:1px solid #ffffff26;background:rgba(255,255,255,.055);padding:30px;border-radius:20px}
+.volt--v10 .alt .step{border-color:#e4dae0;background:#fff;box-shadow:0 14px 36px #16101b0b}
+.volt--v10 .number{font-family:'Barlow Condensed',Impact,sans-serif;color:#ff1744;font-weight:900;font-size:50px;line-height:1}
+.volt--v10 .step h3{font-size:21px;margin:10px 0}
+.volt--v10 .step p{color:#bdb7c1;line-height:1.7;font-size:14px;margin:0}
+.volt--v10 .alt .step p{color:#69616b}
+.volt--v10 .final{position:relative;text-align:center;padding:66px 18px 85px;overflow:hidden;background:linear-gradient(180deg,#10080d,#08080a)}
+.volt--v10 .final:before{content:"";position:absolute;top:45%;left:-12%;width:125%;height:170px;border-top:5px solid #fc113e;border-radius:50%;transform:rotate(-4deg);filter:drop-shadow(0 0 11px #f13);opacity:.67}
+.volt--v10 .final h2{font:italic 900 clamp(42px,6vw,68px) 'Barlow Condensed',Impact,sans-serif;text-transform:uppercase;margin:5px 0 20px;position:relative}
+.volt--v10 .final .cta{position:relative;min-width:300px}
+.volt--v10 .site-footer{border-top:1px solid #ffffff22;background:#050509;padding:27px 0;color:#9d97a0;font-size:12px}
+.volt--v10 .foot-inner{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.volt--v10 .page-hero{padding:95px 0 75px;background:radial-gradient(ellipse at 88% 10%,#a3002e48,transparent 35%),#0b080e;position:relative}
+.volt--v10 .page-hero .display{font-size:clamp(64px,8vw,104px)}
+.volt--v10 .page-hero .script{font-size:clamp(70px,8vw,106px)}
+.volt--v10 .page-hero p{max-width:650px;color:#ded6dd;line-height:1.7}
+.volt--v10 .page-hero .actions{margin-top:28px}
+.volt--v10 .block-list{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-top:38px}
+.volt--v10 .info{border:1px solid #ff2d594d;border-radius:20px;background:linear-gradient(130deg,#221017,#0c0b11);padding:30px;box-shadow:inset 0 0 25px #f5001209}
+.volt--v10 .info h3{font-size:21px;margin:0 0 10px}
+.volt--v10 .info p{font-size:14px;line-height:1.7;color:#c9c0c7;margin:0}
+.volt--v10 .team-grid{display:grid;grid-template-columns:1fr .8fr;align-items:center;gap:38px}
+.volt--v10 .team-photo{max-width:430px;width:100%;max-height:460px;object-fit:cover;object-position:50% 28%;border-radius:24px;box-shadow:0 0 75px #fd134126;mask-image:linear-gradient(black 78%,transparent)}
+.volt--v10 .team-image{position:relative;display:flex;justify-content:center}
+.volt--v10 .team-image .crown{position:absolute;top:-36px;right:28%;transform:rotate(12deg)}
+.volt--v10 .modal-backdrop{position:fixed;inset:0;background:#020205dd;backdrop-filter:blur(14px);display:none;align-items:center;justify-content:center;z-index:60;padding:20px}
+.volt--v10 .modal-backdrop.open{display:flex}
+.volt--v10 .modal{background:linear-gradient(145deg,#271018,#0d0d12);border:1px solid #ff2f58;border-radius:23px;box-shadow:0 0 60px #e8123c40;max-width:470px;width:100%;padding:32px;position:relative}
+.volt--v10 .modal h2{font:italic 900 42px 'Barlow Condensed',Impact,sans-serif;text-transform:uppercase;margin:0 0 10px}
+.volt--v10 .modal p{font-size:14px;color:#d2c6cd;line-height:1.7}
+.volt--v10 .modal .close{position:absolute;top:14px;right:15px;border:1px solid #fff6;border-radius:50%;width:34px;height:34px;background:transparent;color:#fff;font-size:20px}
+.volt--v10 .modal .cta{width:100%;margin-top:10px}
+.volt--v10 .modal-note{font-size:11px;color:#e0aab7;margin-top:12px}
+.volt--v10 .section .eyebrow{color:inherit}
+.volt--v10 .alt .eyebrow{color:#5a4d55}
+.volt--v10 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:900px){
+.volt--v10 .nav{gap:14px}
+.volt--v10 .nav a{font-size:12px}
+.volt--v10 .logo{width:165px}
+.volt--v10 .hero-grid{grid-template-columns:1fr .8fr;gap:0}
+.volt--v10 .hero .display{font-size:clamp(61px,9vw,92px)}
+.volt--v10 .hero .script{font-size:clamp(64px,10vw,102px)}
+.volt--v10 .art-wrap{min-height:420px}
+.volt--v10 .op-card{padding:22px}
+.volt--v10 .op-card h3{font-size:25px}
+}
+@media(max-width:720px){
+.volt--v10 .shell{padding:0 19px}
+.volt--v10 .head-inner{height:70px}
+.volt--v10 .logo{width:154px;height:59px}
+.volt--v10 .mobile-btn{display:block}
+.volt--v10 .nav{display:none;position:absolute;left:0;right:0;top:70px;padding:13px 19px 23px;background:#0d0b11f7;flex-direction:column;align-items:stretch;gap:0;border-bottom:1px solid #ff254c77}
+.volt--v10 .nav.open{display:flex}
+.volt--v10 .nav a{padding:14px 10px;font-size:14px}
+.volt--v10 .nav .cta{margin-top:10px}
+.volt--v10 .hero{padding:58px 0 28px}
+.volt--v10 .hero-grid{grid-template-columns:1fr}
+.volt--v10 .hero .display{font-size:clamp(73px,13vw,100px)}
+.volt--v10 .hero .script{font-size:clamp(79px,14vw,114px)}
+.volt--v10 .lead{font-size:15px;margin:20px 0 24px}
+.volt--v10 .art-wrap{min-height:300px;margin-top:-5px;height:335px}
+.volt--v10 .art-wrap img{height:330px;object-fit:contain}
+.volt--v10 .crown.top{left:70%;top:-23px}
+.volt--v10 .strip{padding-bottom:22px}
+.volt--v10 .op-grid{grid-template-columns:1fr;gap:13px}
+.volt--v10 .op-card{min-height:155px;padding:22px 22px}
+.volt--v10 .op-card h3{font-size:29px}
+.volt--v10 .op-card p{max-width:310px}
+.volt--v10 .section{padding:62px 0}
+.volt--v10 .steps,.volt--v10 .block-list{grid-template-columns:1fr}
+.volt--v10 .team-grid{grid-template-columns:1fr}
+.volt--v10 .team-photo{max-height:350px}
+.volt--v10 .team-image{grid-row:1}
+.volt--v10 .page-hero{padding:64px 0}
+.volt--v10 .foot-inner{flex-direction:column;text-align:center}
+.volt--v10 .final .cta{min-width:0;width:100%}
+.volt--v10 .actions .cta,.volt--v10 .actions .ghost{width:100%}
+.volt--v10 .eyebrow{font-size:9px;letter-spacing:.3em}
+}
+@media(prefers-reduced-motion:reduce){
+.volt--v10{scroll-behavior:auto}
+.volt--v10 *,.volt--v10 *:before,.volt--v10 *:after{transition:none!important}
+}
+
+/* ── App extensions (DEV-16) ─────────────────────────────────────────────── */
+.volt--v10{isolation:isolate;min-height:100vh;display:flex;flex-direction:column;
+  --v-red:#e10024;--v-red-hot:#ff173d;--v-red-tint:rgba(255,23,61,.14);--v-black:#08080c;--v-ink:#f9f8fb;--v-white:#15111a;
+  --v-line:rgba(255,255,255,.18);--v-soft:rgba(249,248,251,.74)}
+.volt--v10 main.v10-main{flex:1;width:100%}
+.volt--v10 .v10-in-app{max-width:1180px;margin:0 auto;padding:28px 20px 56px;width:100%}
+.volt--v10 .nav a.cta,.volt--v10 .nav button.cta{color:#fff}
+.volt--v10 .nav a.cta:after{display:none}
+.volt--v10 .nav .nav-quiet{background:none;border:0;color:inherit;padding:12px 0;font-size:13px;font-weight:750;opacity:.92}
+.volt--v10 .mobile-btn{color:#fff}
+.volt--v10 .cta[disabled],.volt--v10 .cta.is-pending{opacity:.6;cursor:not-allowed;background:linear-gradient(180deg,#3a2a30,#241a1f);border-color:#ffffff33;box-shadow:none;transform:none}
+.volt--v10 .pending-note{display:inline-block;margin-top:14px;padding:10px 14px;border:1px dashed #ff6b84;border-radius:12px;color:#ffd5dc;font-size:13px;max-width:560px;line-height:1.55}
+.volt--v10 .back-link{display:inline-block;margin-top:26px;color:#ffb4c0;font-size:14px;font-weight:700}
+.volt--v10 .site-footer .foot-links a{margin-left:14px;color:#e8b5c0}
+.volt--v10 .site-footer .v-btn--link{color:#ffb4c0}
+.volt--v10 .section .eyebrow{color:#f0e8eb}
+/* Forms, cards, tables and dialogs inside the dark theme */
+.volt--v10 .v-panel,.volt--v10 .v-card,.volt--v10 .v-modal{background:linear-gradient(145deg,#1d0f16,#0f0d14);border:1px solid #ff2d594d;color:var(--v-ink);border-radius:16px}
+.volt--v10 .v-modal{border-top:3px solid #ff2d59}
+.volt--v10 input,.volt--v10 select,.volt--v10 textarea{background:#0b0a10;color:#fff;border:1px solid rgba(255,255,255,.28);border-radius:10px;font-size:16px;max-width:100%}
+.volt--v10 input::placeholder,.volt--v10 textarea::placeholder{color:#9d97a0}
+.volt--v10 .v-btn--red{background:linear-gradient(180deg,#ff2046,#c80022);color:#fff;border:1px solid #ff8a9a;border-radius:999px;box-shadow:0 0 18px #ed002c66}
+.volt--v10 .v-btn--black,.volt--v10 .v-btn--line,.volt--v10 .v-btn--ghost{background:rgba(255,255,255,.05);color:#fff;border:1.5px solid rgba(255,255,255,.6);border-radius:999px}
+.volt--v10 .v-btn--link{color:#ff7b92}
+.volt--v10 .v-head,.volt--v10 .v-foot{background:#050509}
+.volt--v10 .v-table th{color:#ffb4c0}
+.volt--v10 a:not([class]){color:#ff9aab;text-decoration:underline}
+.volt--v10 .v-applybar{background:#050509}
+/* Mobile: no sideways scroll, tap targets >= 44px, stacked forms/dashboards */
+.volt--v10 img{max-width:100%}
+.volt--v10 .v-scroll,.volt--v10 .va-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media(max-width:720px){
+  .volt--v10 .v10-in-app{padding:20px 14px 48px}
+  .volt--v10 .nav .nav-quiet,.volt--v10 .nav a{min-height:44px;display:flex;align-items:center}
+  .volt--v10 .mobile-btn{min-height:44px}
+  .volt--v10 .v-split,.volt--v10 .v-grid2,.volt--v10 .v-grid3,.volt--v10 .v-kpis,.volt--v10 .v-filters{grid-template-columns:1fr}
+  .volt--v10 .v-btn{min-height:44px}
+  .volt--v10 .v-drawer{width:100vw;padding:14px}
+  .volt--v10 .info,.volt--v10 .step{padding:22px}
+  .volt--v10 .final{padding:52px 16px 70px}
+  .volt--v10 .final .cta,.volt--v10 .actions .cta,.volt--v10 .actions .ghost{width:100%}
+  .volt--v10 .section h2{font-size:clamp(40px,12vw,56px)}
+  .volt--v10 .modal-backdrop,.volt--v10 .v-modal-bg{padding:0;align-items:flex-end}
+}
+@media(max-width:380px){.volt--v10 .logo{width:132px;height:50px}.volt--v10 .hero .display{font-size:60px}.volt--v10 .hero .script{font-size:66px}}
+@media(prefers-reduced-motion:reduce){.volt--v10 *{animation:none!important;scroll-behavior:auto}}

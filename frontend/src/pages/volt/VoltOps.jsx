@@ -19,6 +19,7 @@ import { AcaAccessSettings, AcaApplicants, ApplicantExport, useApplicantExport }
 import { fmtDate, useVoltTitle } from './voltApi'
 import { Applicants, Campaigns } from './VoltApplicants'
 import './volt.css'
+import './voltV10.css'
 
 const STAGES = [['draft', 'Draft'], ['submitted', 'Submitted'], ['needs_update', 'Needs update'], ['approved', 'Approved'], ['started', 'Started'], ['withdrawn', 'Withdrawn / closed']]
 const STAGE = Object.fromEntries(STAGES)
@@ -108,7 +109,7 @@ function useOps(orgId) {
 function OpsShell({ orgId, home, children }) {
   const base = `/volt-ops/${orgId}`
   return (
-    <div className="volt">
+    <div className="volt volt--v10">
       <header className="v-head">
         <div className="v-wrap">
           <Link className="v-brand" to={base} aria-label="VOLT Operations home"><Bolt /><span className="v-word">VOLT</span> <span className="v-word-sub">Operations</span></Link>
