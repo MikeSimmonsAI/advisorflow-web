@@ -2638,6 +2638,19 @@ async def on_startup():
     # 1. Create any brand-new tables
     Base.metadata.create_all(bind=engine)
 
+    # 1-volt. One-time VOLT prospect import from VOLT_PROSPECT_IMPORT (no-op when unset).
+    try:
+        from app.deps import SessionLocal as _SLp
+        from app.services.volt import prospects as _vp
+        _dbp = _SLp()
+        try:
+            _vp.import_from_env(_dbp)
+        finally:
+            _dbp.close()
+    except Exception as _exc:                            # noqa: BLE001
+        import logging as _lg
+        _lg.getLogger(__name__).error("volt prospect import failed: %s", type(_exc).__name__)
+
     # 1a. A campaign day off (CAMPAIGN_PAUSE_UNTIL): set the listed workspaces'
     #     switches to resume on their own when the pause ends.
     try:

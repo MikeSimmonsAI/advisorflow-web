@@ -1106,3 +1106,36 @@ from app.routers import volt_applicants_router as _applicants  # noqa: E402
 
 public_router.include_router(_applicants.public_router)
 ops_router.include_router(_applicants.ops_router)
+
+
+# ═══════════════════════════════════════════════════ RECRUITING PROSPECTS ═══
+# 2026-12-15: phone-number lists of possible recruits, one campaign per import.
+# Owner preview: authorization (owner only) is in app/services/volt/prospects.py.
+from app.services.volt import prospects as _prospects  # noqa: E402
+
+
+@ops_router.get("/{org_id}/prospects/lists")
+def ops_prospect_lists(org_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _prospects.lists(db, user, org_id)
+
+
+@ops_router.get("/{org_id}/prospects")
+def ops_prospects(org_id: str, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _prospects.listing(db, user, org_id, dict(request.query_params))
+
+
+@ops_router.post("/{org_id}/prospects/import")
+@limiter.limit("20/minute")
+def ops_prospects_import(request: Request, org_id: str, body: Dict[str, Any] = Body(...),
+                         db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    out = _prospects.import_body(db, user, org_id, body)
+    db.commit()
+    return out
+
+
+@ops_router.patch("/{org_id}/prospects/{prospect_id}")
+def ops_prospect_update(org_id: str, prospect_id: str, body: Dict[str, Any] = Body(...),
+                        db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    out = _prospects.update(db, user, org_id, prospect_id, body)
+    db.commit()
+    return out

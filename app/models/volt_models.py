@@ -682,3 +682,33 @@ class VoltCampaignRecipient(Base):
     completed_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
+
+
+class VoltProspect(Base):
+    """A possible recruit known only by a name and/or phone number (for example
+    the members of a group chat). NOT an applicant: a prospect has no account,
+    no rep ID and no application, so prospects never count toward applicants
+    or hiring. `list_name` is the outreach campaign the person was imported
+    into; the same phone may sit in two different campaigns.
+
+    Nothing here sends a message. Status and interest are recorded by staff.
+    """
+    __tablename__ = "volt_prospects"
+    __table_args__ = (UniqueConstraint("organization_id", "list_name", "phone", name="uq_volt_prospect_list_phone"),
+                      Index("ix_volt_prospect_org_list", "organization_id", "list_name"))
+
+    id = Column(String, primary_key=True, default=gen_uuid)
+    organization_id = Column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    list_name = Column(String, nullable=False)                  # the campaign this person belongs to
+    source = Column(String, nullable=True)                      # where the list came from
+    name = Column(String, nullable=True)                        # name the person shows
+    profile_name = Column(String, nullable=True)                # second name / status line
+    phone = Column(String, nullable=False)                      # digits only, with country code
+    status = Column(String, nullable=False, default="new")      # prospects.STATUSES
+    interest = Column(String, nullable=True)                    # fiber | pest | both | neither
+    d2d_experience = Column(String, nullable=True)              # yes | no | unknown
+    notes = Column(Text, nullable=True)
+    contacted_at = Column(DateTime, nullable=True)
+    created_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
