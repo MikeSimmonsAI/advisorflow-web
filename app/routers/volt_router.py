@@ -571,6 +571,7 @@ def ops_home(org_id: str, request: Request, db: Session = Depends(get_db), user:
                         "profile_required_docs": C.loads(prog.profile_required_docs, [])},
             "access": access, "me": {"email": user.email, "full_name": user.full_name},
             "dev_principal": _dev_principal(db, user, org_id),
+            "prospects": _prospects.visible(db, user, org_id),
             "projects": [C.project_dict(p) for p in C.projects(db, org_id)],
             "overview": reports.overview(db, org_id, f), "leaderboard": reports.leaderboard(db, org_id, f),
             "filters": {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in f.items()},

@@ -33,8 +33,25 @@ D2D = {"yes": "Has door-to-door experience", "no": "No door-to-door experience",
 MAX_IMPORT = 5000
 
 
+def visible(db: Session, user: User, org_id: str) -> bool:
+    """Owner preview: God Mode and the owner's own logins (bookit OWNER_LOGINS,
+    e.g. platform@evosyspro.live) with write access to this VOLT tenant.
+    VOLT_PROSPECTS_FOR_ALL=1 opens it to all VOLT staff once approved."""
+    import os
+    access = C.staff_access(db, user, org_id)
+    if access == "owner":
+        return True
+    if access != "staff":
+        return False
+    if os.environ.get("VOLT_PROSPECTS_FOR_ALL", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    from app.services.bookit.core import OWNER_LOGINS
+    return (getattr(user, "email", "") or "").strip().lower() in OWNER_LOGINS
+
+
 def require_owner(db: Session, user: User, org_id: str) -> None:
-    if C.require_staff(db, user, org_id) != "owner":
+    C.require_staff(db, user, org_id)
+    if not visible(db, user, org_id):
         raise HTTPException(status_code=403, detail="Prospects are in owner preview.")
 
 
