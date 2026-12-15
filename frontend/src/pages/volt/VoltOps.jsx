@@ -124,7 +124,7 @@ function OpsShell({ orgId, home, children }) {
           <NavLink end className="v-tab" to={base}>Overview</NavLink>
           <NavLink className="v-tab" to={`${base}/applicants`} data-tab="applicants">Applicants</NavLink>
           <NavLink className="v-tab" to={`${base}/campaigns`} data-tab="campaigns">Campaigns</NavLink>
-          {home?.access === 'owner' && <NavLink className="v-tab" to={`${base}/prospects`} data-tab="prospects">Prospects</NavLink>}
+          {home?.prospects && <NavLink className="v-tab" to={`${base}/prospects`} data-tab="prospects">Prospects</NavLink>}
           <NavLink className="v-tab" to={`${base}/fiber-onboarding`} data-tab="fiber-onboarding">Fiber onboarding</NavLink>
           <NavLink className="v-tab" to={`${base}/review`}>Review queue</NavLink>
           <NavLink className="v-tab" to={`${base}/sessions`}>Zoom availability</NavLink>
@@ -1213,7 +1213,7 @@ export default function VoltOps() {
         <Route path="applicants" element={<Applicants orgId={orgId} ops={ops} />} />
         <Route path="campaigns" element={<Campaigns orgId={orgId} ops={ops} />} />
         <Route path="campaigns/:cid" element={<Campaigns orgId={orgId} ops={ops} />} />
-        {ops.home?.access === 'owner' && <Route path="prospects" element={<Prospects orgId={orgId} />} />}
+        {ops.home?.prospects && <Route path="prospects" element={<Prospects orgId={orgId} />} />}
         <Route path="review" element={<ReviewQueue orgId={orgId} ops={ops} />} />
         <Route path="sessions" element={<Sessions orgId={orgId} ops={ops} />} />
         <Route path="people" element={<People orgId={orgId} ops={ops} />} />

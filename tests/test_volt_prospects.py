@@ -102,3 +102,17 @@ def test_env_import_is_idempotent_and_never_raises(volt, monkeypatch):
     assert P.import_from_env(db) is None
     monkeypatch.delenv(P.ENV_IMPORT)
     assert P.import_from_env(db) is None
+
+
+def test_platform_login_sees_preview_but_other_staff_do_not(volt, monkeypatch):
+    from tests.test_volt_recruiting import _user
+    c, db = volt["c"], volt["db"]
+    platform = _user(db, "org_admin", volt["org"], "org_admin")
+    platform.email = "platform@evosyspro.live"
+    db.commit()
+    assert _import(volt, platform).status_code == 200
+    home = lambda who: c.get("/volt/ops/%s" % volt["org"].id, headers=H(db, who)).json()["prospects"]
+    assert home(platform) is True and home(volt["god"]) is True
+    assert home(volt["staff"]) is False and home(volt["viewer"]) is False
+    monkeypatch.setenv("VOLT_PROSPECTS_FOR_ALL", "1")
+    assert home(volt["staff"]) is True and home(volt["viewer"]) is False
