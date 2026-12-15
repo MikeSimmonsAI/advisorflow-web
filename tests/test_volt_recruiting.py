@@ -362,7 +362,7 @@ def test_zoom_session_lifecycle_and_access(volt):
     _, tok, a = volt["register"](first="Invited", last="One")
     _, tok2, _ = volt["register"](first="Not", last="Invited")
     sh = H(db, volt["staff"])
-    base = {"kind": "orientation", "project_id": volt["project"]("aca").id, "starts_local": "2026-12-01T18:30",
+    base = {"kind": "orientation", "project_id": volt["project"]("aca").id, "starts_local": "2027-12-01T18:30",
             "timezone": "America/Chicago", "duration_minutes": 45, "instructions": "Bring a pen.",
             "rep_ids": [a["rep"]["rep_id"]]}
     for bad in ("http://zoom.us/j/12345678901", "https://zoom.us.evil.com/j/12345678901",
@@ -374,15 +374,15 @@ def test_zoom_session_lifecycle_and_access(volt):
     r = c.post("/volt/ops/%s/sessions" % org, headers=sh, json=dict(base, join_url=link))
     assert r.status_code == 200, r.text
     s = r.json()
-    assert s["starts_at"] == "2026-12-02T00:30:00Z" and s["starts_local"] == "2026-12-01T18:30"
+    assert s["starts_at"] == "2027-12-02T00:30:00Z" and s["starts_local"] == "2027-12-01T18:30"
     mine = c.get("/volt/rep/%s/me" % SLUG, headers=tok).json()["sessions"]
     assert mine[0]["join_url"] == link and mine[0]["timezone"] == "America/Chicago"
     assert c.get("/volt/rep/%s/me" % SLUG, headers=tok2).json()["sessions"] == []
     assert c.get("/volt/ops/%s/sessions" % org, headers=H(db, volt["outsider"])).status_code == 403
     assert c.get("/volt/ops/%s/sessions" % org, headers=tok).status_code == 403          # applicant fence
-    r = c.patch("/volt/ops/%s/sessions/%s" % (org, s["id"]), headers=sh, json={"starts_local": "2026-12-03T09:00"})
-    assert r.json()["starts_at"] == "2026-12-03T15:00:00Z"
-    assert c.get("/volt/rep/%s/me" % SLUG, headers=tok).json()["sessions"][0]["starts_at"] == "2026-12-03T15:00:00Z"
+    r = c.patch("/volt/ops/%s/sessions/%s" % (org, s["id"]), headers=sh, json={"starts_local": "2027-12-03T09:00"})
+    assert r.json()["starts_at"] == "2027-12-03T15:00:00Z"
+    assert c.get("/volt/rep/%s/me" % SLUG, headers=tok).json()["sessions"][0]["starts_at"] == "2027-12-03T15:00:00Z"
     r = c.post("/volt/ops/%s/sessions/%s/attendance" % (org, s["id"]), headers=sh,
                json={"rep_id": a["rep"]["rep_id"], "attendance": "attended"})
     assert r.json()["attendees"][0]["attendance"] == "attended"
@@ -528,7 +528,7 @@ def test_purge_test_records_owner_only(volt):
     _upload(c, tok, out["application_id"])
     sh = H(db, volt["staff"])
     sess = c.post("/volt/ops/%s/sessions" % org, headers=sh, json={
-        "kind": "interview", "project_id": volt["project"]("aca").id, "starts_local": "2026-12-01T10:00",
+        "kind": "interview", "project_id": volt["project"]("aca").id, "starts_local": "2027-12-01T10:00",
         "timezone": "America/Chicago", "join_url": "https://zoom.us/j/12345678901", "rep_ids": [out["rep"]["rep_id"]]}).json()
     assert c.post("/volt/ops/%s/test-records/purge" % org, headers=sh).status_code == 403
     r = c.post("/volt/ops/%s/test-records/purge" % org, headers=H(db, volt["god"]))
