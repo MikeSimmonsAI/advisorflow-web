@@ -315,6 +315,7 @@ import OrgManager from './pages/OrgManager'
 import ReEngagement from './pages/ReEngagement'
 import SetupIntegrations from './pages/SetupIntegrations'
 const GodCommandCenter = lazyPage(() => import('./pages/GodCommandCenter'))
+const Jarvis = lazyPage(() => import('./pages/Jarvis'))
 import Billing from './pages/Billing'
 const GodShell = lazyPage(() => import('./pages/GodShell'))
 const GodOrganizations = lazyPage(() => import('./pages/GodOrganizations'))
@@ -2065,6 +2066,8 @@ export default function App() {
         <Route path="/executive/workspace" element={<ExecutiveRoute><ExecutiveSuite><ExecutiveWorkspace /></ExecutiveSuite></ExecutiveRoute>} />
         <Route path="/executive/workspace/:itemId" element={<ExecutiveRoute><ExecutiveSuite><ExecutiveWorkspaceItem /></ExecutiveSuite></ExecutiveRoute>} />
         {/* ── God Mode routes ── */}
+        {/* J.A.R.V.I.S. - owner-only voice assistant, full screen so it works on the phone too */}
+        <Route path="/jarvis" element={<GodRoute><Jarvis /></GodRoute>} />
         <Route path="/god" element={<GodRoute><GodModeLayout><GodCommandCenter /></GodModeLayout></GodRoute>} />
         <Route path="/god/organizations" element={<GodRoute><GodModeLayout><GodOrganizations /></GodModeLayout></GodRoute>} />
         <Route path="/god/entitlements" element={<GodRoute><GodModeLayout><FeatureEntitlements /></GodModeLayout></GodRoute>} />

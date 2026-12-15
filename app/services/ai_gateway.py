@@ -151,6 +151,7 @@ CAPABILITY_MODELS: Dict[str, str] = {
     "auto_send_eligibility":  "gpt-4o-mini",  # is this reply safe to auto-send
     "post_appointment":       "gpt-4o-mini",  # post-appointment follow-up
     "reply_classification":   "gpt-4o-mini",  # classify an inbound reply
+    "jarvis_assistant":       "gpt-4o",       # owner's J.A.R.V.I.S. voice assistant (read-only)
     "template_copy":          "gpt-4o-mini",  # template generation
     # Reads one property owner's message into structured answers — intent,
     # price, timeline, condition, occupancy. Extraction, not conversation, so
