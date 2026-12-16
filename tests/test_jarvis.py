@@ -108,3 +108,127 @@ def test_ask_uses_tools_and_answers(client, db_session, sample_org, sample_advis
     assert r.json() == {"reply": "You have 1 hot reply, sir.", "tools_used": ["business_snapshot"]}
     assert fake.calls[0]["model"] == "gpt-4o"
     assert fake.calls[0]["messages"][0]["role"] == "system"
+
+
+# ── who gets in: God Mode or the owner's platform login, nobody else ─────────
+
+def test_platform_owner_login_gets_in(client, db_session, sample_org):
+    _, h = _headers(db_session, role="org_admin", org_id=sample_org.id, email="platform@evosyspro.live")
+    r = client.get("/jarvis/access", headers=h)
+    assert r.status_code == 200 and r.json()["allowed"] is True
+    assert client.get("/jarvis/brief", headers=h).status_code == 200
+    assert client.get("/auth/my-contexts", headers=h).json().get("jarvis") is True
+
+
+def test_other_admins_are_refused_everywhere(client, db_session, sample_org):
+    for i, role in enumerate(("org_admin", "super_admin", "advisor")):
+        _, h = _headers(db_session, role=role, org_id=sample_org.id, email=f"someone{i}@x.test")
+        assert client.get("/jarvis/access", headers=h).status_code == 403
+        assert client.get("/jarvis/brief", headers=h).status_code == 403
+        assert client.post("/jarvis/ask", json={"message": "hi"}, headers=h).status_code == 403
+        assert client.post("/jarvis/avatar/session", headers=h).status_code == 403
+        assert client.get("/auth/my-contexts", headers=h).json().get("jarvis") is False
+
+
+def test_platform_email_with_wrong_role_is_refused(client, db_session, sample_org):
+    _, h = _headers(db_session, role="advisor", org_id=sample_org.id, email="platform@evosyspro.live")
+    assert client.get("/jarvis/access", headers=h).status_code == 403
+
+
+def test_no_login_is_refused(client):
+    for path in ("/jarvis/access", "/jarvis/brief"):
+        assert client.get(path).status_code == 401
+    assert client.post("/jarvis/avatar/session").status_code == 401
+
+
+# ── Anthony (LiveAvatar): key stays server-side, off unless switched on ──────
+
+from app.services import jarvis_avatar as A  # noqa: E402
+
+_ENV = ("LIVEAVATAR_ENABLED", "LIVEAVATAR_API_KEY", "LIVEAVATAR_AVATAR_ID",
+        "LIVEAVATAR_VOICE_ID", "LIVEAVATAR_SANDBOX", "LIVEAVATAR_MAX_SECONDS")
+
+
+def _clean_env(monkeypatch):
+    for k in _ENV:
+        monkeypatch.delenv(k, raising=False)
+    A._last_mint.clear()
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status_code, self._body, self.text = status, body, json.dumps(body)
+
+    def json(self):
+        return self._body
+
+
+class _Http:
+    def __init__(self, resp):
+        self.resp, self.calls = resp, []
+
+    def post(self, url, **kw):
+        self.calls.append((url, kw))
+        return self.resp
+
+
+def test_avatar_off_by_default(client, db_session, monkeypatch):
+    _clean_env(monkeypatch)
+    _, h = _headers(db_session)
+    st = client.get("/jarvis/access", headers=h).json()["avatar"]
+    assert st["available"] is False and "LIVEAVATAR_ENABLED" in st["reason"]
+    r = client.post("/jarvis/avatar/session", headers=h)
+    assert r.status_code == 503
+
+
+def test_avatar_needs_key_and_avatar(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("LIVEAVATAR_ENABLED", "1")
+    assert "LIVEAVATAR_API_KEY" in A.status()["reason"]
+    monkeypatch.setenv("LIVEAVATAR_API_KEY", "k")
+    assert "LIVEAVATAR_AVATAR_ID" in A.status()["reason"]
+    monkeypatch.setenv("LIVEAVATAR_SANDBOX", "1")
+    assert A.status()["available"] is True
+
+
+def test_avatar_session_returns_only_the_short_lived_token(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("LIVEAVATAR_ENABLED", "1")
+    monkeypatch.setenv("LIVEAVATAR_API_KEY", "secret-key")
+    monkeypatch.setenv("LIVEAVATAR_AVATAR_ID", "11111111-1111-1111-1111-111111111111")
+    http = _Http(_Resp(200, {"code": 100, "data": {"session_id": "sid", "session_token": "tok"}}))
+    out = A.mint_session("u1", http=http)
+    assert out == {"session_token": "tok", "sandbox": False, "max_seconds": 600}
+    assert "secret-key" not in json.dumps(out) and "1111" not in json.dumps(out)
+    url, kw = http.calls[0]
+    assert url == "https://api.liveavatar.com/v1/sessions/token"
+    assert kw["headers"]["X-API-KEY"] == "secret-key"
+    assert kw["json"]["mode"] == "FULL" and kw["json"]["is_sandbox"] is False
+    assert kw["json"]["avatar_id"] == "11111111-1111-1111-1111-111111111111"
+    # A second start right away is refused (credits are billed per minute).
+    try:
+        A.mint_session("u1", http=http)
+        raise AssertionError("expected throttle")
+    except A.AvatarUnavailable as exc:
+        assert exc.status == 429
+
+
+def test_avatar_sandbox_uses_liveavatars_test_avatar(monkeypatch):
+    _clean_env(monkeypatch)
+    for k, v in (("LIVEAVATAR_ENABLED", "1"), ("LIVEAVATAR_API_KEY", "k"), ("LIVEAVATAR_SANDBOX", "1")):
+        monkeypatch.setenv(k, v)
+    http = _Http(_Resp(200, {"data": {"session_token": "t"}}))
+    assert A.mint_session("u2", http=http)["sandbox"] is True
+    assert http.calls[0][1]["json"]["avatar_id"] == A.SANDBOX_AVATAR_ID
+    assert http.calls[0][1]["json"]["is_sandbox"] is True
+
+
+def test_avatar_refusal_is_reported_not_leaked(monkeypatch):
+    _clean_env(monkeypatch)
+    for k, v in (("LIVEAVATAR_ENABLED", "1"), ("LIVEAVATAR_API_KEY", "k"), ("LIVEAVATAR_SANDBOX", "1")):
+        monkeypatch.setenv(k, v)
+    try:
+        A.mint_session("u3", http=_Http(_Resp(401, {"detail": "bad key"})))
+        raise AssertionError("expected failure")
+    except A.AvatarUnavailable as exc:
+        assert exc.status == 502 and "401" in str(exc)

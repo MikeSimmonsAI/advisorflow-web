@@ -9,8 +9,9 @@ record or books anything. Every tool below is a SELECT. Actions (reply to a
 lead, move an appointment, pause a campaign) come in a later step and will
 always read the action back and wait for the owner's "yes".
 
-WHO MAY USE IT. Only god_admin accounts (the router enforces it). It reads
-across every customer, which is an owner capability and nobody else's.
+WHO MAY USE IT. God Mode, or the owner's own platform login (can_use below;
+the router enforces it). It reads across every customer, which is an owner
+capability and nobody else's.
 
 TIMES. Database timestamps are naive UTC. Everything spoken is Central.
 """
@@ -37,6 +38,23 @@ MAX_MESSAGE_CHARS = 2000
 # Organizations that exist only for tests and demos. They are left out of the
 # owner's numbers so a synthetic acceptance-test account never reads as work.
 _TEST_NAME_MARKERS = ("test", "(demo)", "zz ", "synthetic")
+
+
+# ── who may use it ──────────────────────────────────────────────────────────
+
+def can_use(user) -> bool:
+    """God Mode, or the owner's own platform login (platform@evosyspro.live as
+    org admin). Same rule as the owner's Project Command Center
+    (project_checklist.can_manage); kept here so the two can't drift silently.
+    J.A.R.V.I.S. reads across every customer, so nobody else gets in."""
+    from app.services.project_checklist import PLATFORM_LOGIN
+    if user is None or not getattr(user, "is_active", False):
+        return False
+    role = getattr(user, "role", None)
+    role = getattr(role, "value", role)
+    if role == "god_admin":
+        return True
+    return role == "org_admin" and (getattr(user, "email", "") or "").strip().lower() == PLATFORM_LOGIN
 
 
 # ── time helpers ────────────────────────────────────────────────────────────
@@ -328,6 +346,10 @@ def ask(db: Session, *, actor_id: str, owner_name: str, message: str,
             "tools_used": used}
 
 
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
 def spoken_brief(db: Session) -> Dict[str, Any]:
     """The 'brief me' button: no AI call, just the live numbers in plain words."""
     snap = business_snapshot(db)
@@ -336,13 +358,13 @@ def spoken_brief(db: Session) -> Dict[str, Any]:
     for p in snap["programs_with_activity"][:6]:
         bits = []
         if p["hot_unreviewed_7d"]:
-            bits.append(f"{p['hot_unreviewed_7d']} hot replies waiting on a person")
+            bits.append(_count(p["hot_unreviewed_7d"], "hot reply", "hot replies") + " waiting on a person")
         if p["replies_24h"]:
-            bits.append(f"{p['replies_24h']} replies in the last day")
+            bits.append(_count(p["replies_24h"], "reply", "replies") + " in the last day")
         if p["texts_sent_today"]:
-            bits.append(f"{p['texts_sent_today']} texts out today")
+            bits.append(_count(p["texts_sent_today"], "text", "texts") + " out today")
         if p["booked_next_7d"]:
-            bits.append(f"{p['booked_next_7d']} visits booked this week")
+            bits.append(_count(p["booked_next_7d"], "visit", "visits") + " booked this week")
         lines.append(f"{p['program']}: " + ", ".join(bits) + ".")
     greeting = "Good " + ("morning" if datetime.now(CENTRAL).hour < 12 else
                           "afternoon" if datetime.now(CENTRAL).hour < 17 else "evening") + ", sir."

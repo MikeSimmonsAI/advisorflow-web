@@ -135,6 +135,7 @@ function EvoSysProgramAccess({ contexts, onChoose, user: userProp, onSignOut }) 
                    pins={pins} pinNote={pinNote} onTogglePin={togglePin} keyOf={keyOf}
                    onChoose={onChoose} hrefOf={hrefOf} attention={attention} health={health}
                    isOwner={isOwner} canManageTeam={canManageTeam} myDayHref={myDayHref} demos={demos}
+                   jarvis={!!contexts?.jarvis}
                    onSignOut={signOut} />
   )
 }
