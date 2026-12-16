@@ -1,18 +1,21 @@
 /*
- * J.A.R.V.I.S. — the owner's personal voice assistant (read-only).
+ * Miles — Mike's Intelligent Life and Executive Support. The owner's personal
+ * voice assistant, read-only. (Formerly J.A.R.V.I.S.; the /jarvis address and
+ * API routes are kept so bookmarks and the phone app keep working.)
  *
  * WHO: God Mode, or the owner's platform login (server-decided: /jarvis/access).
  * Anyone else gets the ordinary not-found page, and every endpoint refuses them.
  *
  * VOICE-FIRST. One big Talk control. The owner speaks (device speech recognition:
  * Chrome/Edge on PC, Safari on iPhone), /jarvis/ask answers from live EvoSys data,
- * and the answer is spoken. "Always listening" (desktop browsers that support it)
- * waits for "Jarvis, …". The typing box and Brief me always work.
+ * and the answer is spoken. The microphone is off until the owner taps Talk or
+ * turns on "Listen for Miles" (desktop browsers that support it), which waits
+ * for "Miles, …" (milesWake.js). The typing box and Brief me always work.
  *
  * ANTHONY (optional LiveAvatar face). When the server has him switched on, the
  * owner taps "Start Anthony"; the server hands back a short-lived session token
  * (the API key never reaches the browser) and the LiveAvatar Web SDK shows his
- * video. Answers then go to Anthony with repeat() — he says J.A.R.V.I.S.'s words
+ * video. Answers then go to Anthony with repeat() — he says Miles's words
  * verbatim. His own microphone and AI are never turned on (voiceChat.autoStart
  * false). If he can't start, drops, or LiveAvatar is down, the page falls back
  * to the device voice without the owner doing anything.
@@ -21,10 +24,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { NotFound } from './AccessState'
+import { parseWake, WAKE_WORD } from './milesWake'
 
-const WAKE = /\b(jarvis|travis|jervis|jarvas)\b[\s,.!?]*/i
 const SR = typeof window !== 'undefined' ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null
 const MUTE_KEY = 'jarvis.muted'
+const FULL_NAME = 'Mike’s Intelligent Life and Executive Support'
 const SUGGESTIONS = ['Brief me', 'Any hot replies at Restland?', "What's booked tomorrow?", 'Look up the Smith family']
 
 function pickVoice() {
@@ -74,7 +78,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   const recRef = useRef(null)
   const alwaysRef = useRef(false)
   const busyRef = useRef(false)
-  const awaitingRef = useRef(false)              // said just "Jarvis" - next phrase is the command
+  const awaitingRef = useRef(false)              // said just "Miles" - next phrase is the command
   const logRef = useRef([])
   const endRef = useRef(null)
   const handleRef = useRef(null)                 // latest handleHeard, so the recognizer never calls a stale one
@@ -160,7 +164,8 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
     u.onend = resolve
     u.onerror = resolve
     setState('speaking')
-    window.speechSynthesis.speak(u)
+    // A browser that refuses to speak must never leave Miles stuck "speaking".
+    try { window.speechSynthesis.speak(u) } catch { resolve() }
   }), [])
 
   const hush = () => {
@@ -219,7 +224,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
       const res = await api.post('/jarvis/ask', { message: msg, history })
       reply = res.reply
     } catch (e) {
-      reply = (e && e.message) ? `I hit a problem reaching the server, sir. ${e.message}` : 'I hit a problem reaching the server, sir.'
+      reply = (e && e.message) ? `I couldn't reach the server just now. ${e.message}` : "I couldn't reach the server just now."
     }
     setLog(l => [...l, { role: 'assistant', content: reply }])
     await speak(reply)
@@ -231,14 +236,13 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   const handleHeard = (text) => {
     if (!alwaysRef.current) { send(text); return }
     if (awaitingRef.current) { awaitingRef.current = false; send(text); return }
-    const m = text.match(WAKE)
-    if (!m) return                                   // not talking to Jarvis
-    const rest = text.slice(m.index + m[0].length).trim()
-    if (rest) { send(rest); return }
+    const w = parseWake(text)
+    if (!w) return                                   // not talking to Miles
+    if (w.command) { send(w.command); return }
     awaitingRef.current = true
     busyRef.current = true
     stopListening()
-    speak('Yes, sir?').then(() => { busyRef.current = false; startListening() })
+    speak("Yeah, I'm here.").then(() => { busyRef.current = false; startListening() })
   }
   handleRef.current = handleHeard
 
@@ -248,7 +252,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
     stopListening()
     setState('thinking')
     let text
-    try { text = (await api.get('/jarvis/brief')).text } catch { text = 'I could not pull the brief, sir.' }
+    try { text = (await api.get('/jarvis/brief')).text } catch { text = "I couldn't pull the brief just now. Try again in a minute." }
     setLog(l => [...l, { role: 'user', content: 'Brief me.' }, { role: 'assistant', content: text }])
     await speak(text)
     busyRef.current = false
@@ -279,8 +283,8 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   }
 
   const talkLabel = {
-    idle: always ? 'Say “Jarvis…”' : 'Talk',
-    listening: always ? 'Listening for “Jarvis”' : 'Listening… tap to stop',
+    idle: always ? `Say “${WAKE_WORD}…”` : `Talk to ${WAKE_WORD}`,
+    listening: always ? `Listening for “${WAKE_WORD}”` : 'Listening… tap to stop',
     thinking: 'Working on it…',
     speaking: 'Tap to stop',
   }[state]
@@ -293,14 +297,17 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
       <style>{CSS}</style>
       <header className="jv-top">
         <button className="jv-link" onClick={() => nav(-1)} aria-label="Back">‹ Back</button>
-        <div className="jv-title" aria-label="J.A.R.V.I.S.">J.A.R.V.I.S.</div>
+        <div className="jv-brand">
+          <h1 className="jv-title">Miles</h1>
+          <span className="jv-sub">{FULL_NAME}</span>
+        </div>
         <button className="jv-link" onClick={toggleMute} aria-pressed={muted}>{muted ? 'Unmute' : 'Mute'}</button>
       </header>
 
       <div className="jv-status" role="status" aria-live="polite">
         <span className={`jv-pill jv-pill-${state}`}><i />{statusText}</span>
         <span className="jv-pill">{voiceText}</span>
-        <span className={`jv-pill ${always ? 'jv-pill-on' : ''}`}>{always ? 'Wake word on' : 'Wake word off'}</span>
+        <span className={`jv-pill ${always ? 'jv-pill-on' : ''}`}>{always ? `Listening for “${WAKE_WORD}”` : 'Mic off until you tap'}</span>
         <span className="jv-pill jv-pill-quiet">Live data · read-only</span>
       </div>
 
@@ -336,17 +343,17 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
             <button className="jv-chip" onClick={brief} disabled={state === 'thinking'}>Brief me</button>
             <button className={`jv-chip ${always ? 'on' : ''}`} onClick={toggleAlways} disabled={!SR}
                     title={SR ? '' : 'This browser has no voice input'} aria-pressed={always}>
-              {always ? 'Always listening: on' : 'Always listening: off'}
+              {always ? 'Listen for “Miles”: on' : 'Listen for “Miles”: off'}
             </button>
           </div>
           {error && <div className="jv-err" role="alert">{error}</div>}
         </section>
 
-        <section className="jv-panel" aria-label="Conversation">
+        <section className="jv-panel" aria-label="Conversation with Miles">
           <div className="jv-log">
             {log.length === 0 && (
               <div className="jv-hint">
-                <p>Ask about any program. I'll answer out loud.</p>
+                <p>Hey Mike. Ask me about any program, or just talk. I'll answer out loud.</p>
                 <div className="jv-sugg">
                   {SUGGESTIONS.map(q => (
                     <button key={q} className="jv-chip" onClick={() => ask(q)} disabled={state === 'thinking'}>{q}</button>
@@ -362,7 +369,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
             <div ref={endRef} />
           </div>
           <form className="jv-type" onSubmit={e => { e.preventDefault(); send(typed); setTyped('') }}>
-            <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Type to Jarvis…" aria-label="Type to Jarvis" />
+            <input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Type to Miles…" aria-label="Type to Miles" />
             <button className="jv-send" type="submit" disabled={!typed.trim() || state === 'thinking'}>Send</button>
           </form>
         </section>
@@ -378,7 +385,9 @@ const CSS = `
   font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 .jv *{box-sizing:border-box}
 .jv-top{display:flex;align-items:center;justify-content:space-between;padding:14px 20px 6px;padding-top:max(14px,env(safe-area-inset-top))}
-.jv-title{font-weight:700;letter-spacing:.34em;color:var(--cyan);font-size:15px}
+.jv-brand{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;min-width:0}
+.jv-title{margin:0;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--cyan);font-size:17px}
+.jv-sub{font-size:11px;color:var(--dim);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
 .jv-link{background:none;border:0;color:var(--dim);font-size:14px;cursor:pointer;padding:8px;border-radius:8px}
 .jv-link:hover{color:var(--text)}
 .jv-status{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:4px 16px 10px}

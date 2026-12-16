@@ -245,10 +245,11 @@ export default function CommandCenter({
           {isOwner && (
             <a className="pa2-nav-item pa2-nav-item--owner" href="/god"><Svg name="shield" size={22} /> God Mode</a>
           )}
-          {/* J.A.R.V.I.S.: the server's answer (/auth/my-contexts `jarvis`) - the same
-              rule the /jarvis endpoints enforce (God Mode or the owner's platform login). */}
+          {/* Miles, the owner's voice assistant (formerly J.A.R.V.I.S.):
+              the server's answer (/auth/my-contexts `jarvis`) - the same rule the /jarvis
+              endpoints enforce (God Mode or the owner's platform login). */}
           {jarvis && (
-            <a className="pa2-nav-item" href="/jarvis" data-nav="jarvis"><Svg name="mic" size={22} /> J.A.R.V.I.S.</a>
+            <a className="pa2-nav-item" href="/jarvis" data-nav="jarvis" title="Miles — your voice assistant"><Svg name="mic" size={22} /> Miles</a>
           )}
           <a className="pa2-nav-item" href="/change-password"><Svg name="key" size={22} /> Change Password</a>
         </nav>

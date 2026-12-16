@@ -1,11 +1,13 @@
-"""Anthony - the LiveAvatar face for J.A.R.V.I.S. (optional, owner-only).
+"""Anthony - the LiveAvatar face for Miles (formerly J.A.R.V.I.S.; optional, owner-only).
 
-HOW IT FITS. J.A.R.V.I.S.'s brain stays ours: the browser hears the owner
+HOW IT FITS. Miles's brain stays ours: the browser hears the owner
 (device speech recognition), /jarvis/ask answers from live EvoSys data, and the
 answer is spoken. When an avatar session is up, the browser hands that answer
 to Anthony with the LiveAvatar Web SDK's `repeat()` (the `avatar.speak_text`
 command: the avatar says the text verbatim). The avatar's own microphone and
-LLM are never used - the SDK is started with voice chat off - so LiveAvatar
+LLM are never used - the SDK is started with voice chat off, and the session
+is created in PUSH_TO_TALK mode as a second lock (LiveAvatar only listens while
+a push-to-talk command is held, and the page never sends one) - so LiveAvatar
 never hears the owner and never answers on its own.
 
 WHAT THE BROWSER GETS. Only the short-lived session token from
@@ -75,15 +77,17 @@ def status() -> Dict[str, Any]:
     has_key = bool((os.environ.get("LIVEAVATAR_API_KEY") or "").strip())
     sandbox = _on("LIVEAVATAR_SANDBOX")
     has_avatar = sandbox or bool((os.environ.get("LIVEAVATAR_AVATAR_ID") or "").strip())
+    missing = [n for n, ok in (("LIVEAVATAR_ENABLED", enabled), ("LIVEAVATAR_API_KEY", has_key),
+                                ("LIVEAVATAR_AVATAR_ID", has_avatar)) if not ok]
     if not enabled:
-        why = "Anthony is switched off (LIVEAVATAR_ENABLED is not set)."
-    elif not has_key:
-        why = "Anthony needs LIVEAVATAR_API_KEY on the server."
-    elif not has_avatar:
-        why = "Anthony needs LIVEAVATAR_AVATAR_ID on the server."
+        why = "Anthony is off for now. Miles is using your device's voice."
+    elif missing:
+        why = "Anthony isn't fully set up yet. Miles is using your device's voice."
     else:
         why = None
-    return {"available": why is None, "reason": why, "sandbox": sandbox, "max_seconds": _max_seconds()}
+    # `missing` names settings only - never a value.
+    return {"available": why is None, "reason": why, "missing": missing, "sandbox": sandbox,
+            "max_seconds": _max_seconds()}
 
 
 def _throttle(user_id: str) -> None:
@@ -114,6 +118,9 @@ def mint_session(user_id: str, *, http: Any = None) -> Dict[str, Any]:
         "avatar_persona": persona,
         "max_session_duration": st["max_seconds"],
         "video_settings": {"quality": "high", "encoding": "H264"},
+        # Second lock on LiveAvatar's own conversation: it only listens while a
+        # push-to-talk command is held, and the page never sends one.
+        "interactivity_type": "PUSH_TO_TALK",
     }
     poster = http or requests
     try:

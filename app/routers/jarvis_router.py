@@ -1,4 +1,5 @@
-"""J.A.R.V.I.S. - owner-only voice assistant endpoints (read-only).
+"""Miles (formerly J.A.R.V.I.S.) - owner-only voice assistant endpoints (read-only).
+The /jarvis paths are kept for compatibility.
 
 WHO GETS IN: God Mode, or the owner's own platform login
 (platform@evosyspro.live as org admin) - the same rule as the owner's Project
@@ -49,7 +50,8 @@ def _client():
 
 @router.get("/brief")
 def brief(db: Session = Depends(get_db), user: User = Depends(require_jarvis_owner)):
-    return J.spoken_brief(db)
+    name = _first_name(user)
+    return J.spoken_brief(db, "" if name == "the owner" else name)
 
 
 @router.post("/ask")

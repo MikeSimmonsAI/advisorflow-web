@@ -176,7 +176,8 @@ def test_avatar_off_by_default(client, db_session, monkeypatch):
     _clean_env(monkeypatch)
     _, h = _headers(db_session)
     st = client.get("/jarvis/access", headers=h).json()["avatar"]
-    assert st["available"] is False and "LIVEAVATAR_ENABLED" in st["reason"]
+    assert st["available"] is False and "LIVEAVATAR_ENABLED" in st["missing"]
+    assert "device's voice" in st["reason"]
     r = client.post("/jarvis/avatar/session", headers=h)
     assert r.status_code == 503
 
@@ -184,9 +185,9 @@ def test_avatar_off_by_default(client, db_session, monkeypatch):
 def test_avatar_needs_key_and_avatar(monkeypatch):
     _clean_env(monkeypatch)
     monkeypatch.setenv("LIVEAVATAR_ENABLED", "1")
-    assert "LIVEAVATAR_API_KEY" in A.status()["reason"]
+    assert A.status()["missing"] == ["LIVEAVATAR_API_KEY", "LIVEAVATAR_AVATAR_ID"]
     monkeypatch.setenv("LIVEAVATAR_API_KEY", "k")
-    assert "LIVEAVATAR_AVATAR_ID" in A.status()["reason"]
+    assert A.status()["missing"] == ["LIVEAVATAR_AVATAR_ID"]
     monkeypatch.setenv("LIVEAVATAR_SANDBOX", "1")
     assert A.status()["available"] is True
 
@@ -232,3 +233,50 @@ def test_avatar_refusal_is_reported_not_leaked(monkeypatch):
         raise AssertionError("expected failure")
     except A.AvatarUnavailable as exc:
         assert exc.status == 502 and "401" in str(exc)
+
+
+# ── Miles (formerly J.A.R.V.I.S.) ─────────────────────────────────────────────
+
+def test_miles_personality_and_name():
+    p = J.system_prompt("Mike")
+    assert p.startswith("You are Miles (Mike's Intelligent Life and Executive Support)")
+    assert "warm, familiar" in p and "Call him Mike, not sir" in p
+    assert "Never claim to remember earlier conversations" in p      # grounded, not made up
+    assert "British" not in p
+
+
+def test_brief_greets_mike_by_name(client, db_session, sample_org, sample_advisor):
+    _world(db_session, sample_org, sample_advisor)
+    _, h = _headers(db_session)
+    text = client.get("/jarvis/brief", headers=h).json()["text"]
+    assert ", Mike." in text and "sir" not in text
+
+
+def test_avatar_session_locks_liveavatars_own_listening(monkeypatch):
+    _clean_env(monkeypatch)
+    for k, v in (("LIVEAVATAR_ENABLED", "1"), ("LIVEAVATAR_API_KEY", "k"), ("LIVEAVATAR_SANDBOX", "1")):
+        monkeypatch.setenv(k, v)
+    http = _Http(_Resp(200, {"data": {"session_token": "t"}}))
+    A.mint_session("u4", http=http)
+    assert http.calls[0][1]["json"]["interactivity_type"] == "PUSH_TO_TALK"
+
+
+def test_mikes_other_logins_are_excluded(client, db_session, sample_org):
+    """Production roles (checked Dec 15 2026): simmonsmj242@ is super_admin and the
+    Restland work login is org_admin - neither is the platform owner login."""
+    for email, role in (("simmonsmj242@gmail.com", "super_admin"),
+                        ("michael.simmons@nsmg.com", "org_admin"),
+                        ("wholesale@evosyspro.live", "org_admin")):
+        _, h = _headers(db_session, role=role, org_id=sample_org.id, email=email)
+        for method, path in (("get", "/jarvis/access"), ("get", "/jarvis/brief"),
+                             ("post", "/jarvis/ask"), ("post", "/jarvis/avatar/session")):
+            kw = {"json": {"message": "hi"}} if path == "/jarvis/ask" else {}
+            assert getattr(client, method)(path, headers=h, **kw).status_code == 403, (email, path)
+        assert client.get("/auth/my-contexts", headers=h).json().get("jarvis") is False, email
+
+
+def test_inactive_platform_login_is_refused(client, db_session, sample_org):
+    u, h = _headers(db_session, role="org_admin", org_id=sample_org.id, email="platform@evosyspro.live")
+    u.is_active = False
+    db_session.commit()
+    assert client.get("/jarvis/access", headers=h).status_code in (401, 403)
