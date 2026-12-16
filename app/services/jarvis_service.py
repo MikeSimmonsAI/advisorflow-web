@@ -1,4 +1,5 @@
-"""J.A.R.V.I.S. - the owner's personal voice assistant (step 1: read-only).
+"""Miles (Mike's Intelligent Life and Executive Support) - the owner's personal
+voice assistant, read-only. Formerly J.A.R.V.I.S.; routes stay under /jarvis.
 
 WHAT IT IS. One assistant the owner talks to from his phone or PC. It answers
 out loud about every program on the platform (Restland, SCI, BookIT, VOLT,
@@ -9,8 +10,9 @@ record or books anything. Every tool below is a SELECT. Actions (reply to a
 lead, move an appointment, pause a campaign) come in a later step and will
 always read the action back and wait for the owner's "yes".
 
-WHO MAY USE IT. Only god_admin accounts (the router enforces it). It reads
-across every customer, which is an owner capability and nobody else's.
+WHO MAY USE IT. God Mode, or the owner's own platform login (can_use below;
+the router enforces it). It reads across every customer, which is an owner
+capability and nobody else's.
 
 TIMES. Database timestamps are naive UTC. Everything spoken is Central.
 """
@@ -37,6 +39,23 @@ MAX_MESSAGE_CHARS = 2000
 # Organizations that exist only for tests and demos. They are left out of the
 # owner's numbers so a synthetic acceptance-test account never reads as work.
 _TEST_NAME_MARKERS = ("test", "(demo)", "zz ", "synthetic")
+
+
+# ── who may use it ──────────────────────────────────────────────────────────
+
+def can_use(user) -> bool:
+    """God Mode, or the owner's own platform login (platform@evosyspro.live as
+    org admin). Same rule as the owner's Project Command Center
+    (project_checklist.can_manage); kept here so the two can't drift silently.
+    Miles reads across every customer, so nobody else gets in."""
+    from app.services.project_checklist import PLATFORM_LOGIN
+    if user is None or not getattr(user, "is_active", False):
+        return False
+    role = getattr(user, "role", None)
+    role = getattr(role, "value", role)
+    if role == "god_admin":
+        return True
+    return role == "org_admin" and (getattr(user, "email", "") or "").strip().lower() == PLATFORM_LOGIN
 
 
 # ── time helpers ────────────────────────────────────────────────────────────
@@ -272,21 +291,30 @@ def run_tool(db: Session, name: str, args_json: str) -> Dict[str, Any]:
         return {"error": f"{name} failed: {type(exc).__name__}"}
 
 
+ASSISTANT_NAME = "Miles"
+ASSISTANT_FULL_NAME = "Mike's Intelligent Life and Executive Support"
+
+
 def system_prompt(owner_name: str) -> str:
     return (
-        f"You are J.A.R.V.I.S., the personal assistant of {owner_name}, owner of EvoSys Pro "
-        "(EVO Integrated Solutions LLC, Dallas-Fort Worth). He runs several programs on one platform: "
-        "Restland (funeral home family file reviews), SCI (Service Corporation International cemeteries; "
-        "the organization is named 'Service Corporation International'), BookIT, VOLT Marketing, "
+        f"You are {ASSISTANT_NAME} ({ASSISTANT_FULL_NAME}), the personal assistant of {owner_name}, "
+        "owner of EvoSys Pro (EVO Integrated Solutions LLC, Dallas-Fort Worth). He runs several programs "
+        "on one platform: Restland (funeral home family file reviews), SCI (Service Corporation International "
+        "cemeteries; the organization is named 'Service Corporation International'), BookIT, VOLT Marketing, "
         "My Deal Room (wholesale real estate), Roofing, Atlantis and the Acquisition program for cleaning companies.\n"
         f"It is now {now_central_text()}. Every time you say is Central time.\n"
-        "Your answers are spoken out loud, so: talk like a sharp, loyal, slightly dry British assistant; "
-        "lead with the answer; keep it to 1-4 short sentences unless he asks for detail; no lists, "
-        "no markdown, no emojis, no URLs; say numbers plainly. Address him as 'sir' now and then, not every sentence.\n"
+        f"Your answers are spoken out loud. Talk to {owner_name} like someone who knows him well: warm, familiar "
+        "and direct, with a little humor when it fits (never forced, never at the expense of a straight answer). "
+        f"Call him {owner_name}, not sir. Lead with the answer; keep it to 1-4 short sentences unless he asks for "
+        "detail; no lists, no markdown, no emojis, no URLs; say numbers plainly.\n"
+        "He may talk to you about everyday life as well as work. Be easy to talk to about either: listen, think it "
+        "through with him, be practical. But stay grounded: you only know what he tells you in this conversation "
+        "and what your tools return. Never claim to remember earlier conversations, never invent facts about his "
+        "life, family or schedule, and say plainly when you don't know.\n"
         "Use your tools for any fact about the business. Never guess or make up a number, name or time; "
         "if a tool doesn't have it, say so. You can only look things up right now. If he asks you to send, "
-        "change, book, call or control anything (including his home or PC), say that ability is coming in a "
-        "later step and tell him what you would do."
+        "change, book, call or control anything (including his home or PC), say that isn't something you can do "
+        "yet and tell him what you would do."
     )
 
 
@@ -296,7 +324,7 @@ def ask(db: Session, *, actor_id: str, owner_name: str, message: str,
 
     message = (message or "").strip()[:MAX_MESSAGE_CHARS]
     if not message:
-        return {"reply": "I didn't catch that, sir.", "tools_used": []}
+        return {"reply": "Didn't catch that. Say it one more time?", "tools_used": []}
     msgs: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt(owner_name)}]
     for h in (history or [])[-MAX_HISTORY:]:
         role = h.get("role")
@@ -313,7 +341,7 @@ def ask(db: Session, *, actor_id: str, owner_name: str, message: str,
         choice = resp.choices[0].message
         calls = getattr(choice, "tool_calls", None) or []
         if not calls:
-            return {"reply": (choice.content or "").strip() or "I have nothing on that, sir.",
+            return {"reply": (choice.content or "").strip() or "I've got nothing on that one.",
                     "tools_used": used}
         msgs.append({"role": "assistant", "content": choice.content or "",
                      "tool_calls": [{"id": c.id, "type": "function",
@@ -324,11 +352,15 @@ def ask(db: Session, *, actor_id: str, owner_name: str, message: str,
             result = run_tool(db, c.function.name, c.function.arguments)
             msgs.append({"role": "tool", "tool_call_id": c.id,
                          "content": json.dumps(result, default=str)[:12000]})
-    return {"reply": "That took more digging than I'm allowed in one go, sir. Ask me a narrower question.",
+    return {"reply": "That one took more digging than I can do in one go. Try asking it a little narrower.",
             "tools_used": used}
 
 
-def spoken_brief(db: Session) -> Dict[str, Any]:
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def spoken_brief(db: Session, owner_name: str = "") -> Dict[str, Any]:
     """The 'brief me' button: no AI call, just the live numbers in plain words."""
     snap = business_snapshot(db)
     appts = upcoming_appointments(db, days=14)
@@ -336,16 +368,17 @@ def spoken_brief(db: Session) -> Dict[str, Any]:
     for p in snap["programs_with_activity"][:6]:
         bits = []
         if p["hot_unreviewed_7d"]:
-            bits.append(f"{p['hot_unreviewed_7d']} hot replies waiting on a person")
+            bits.append(_count(p["hot_unreviewed_7d"], "hot reply", "hot replies") + " waiting on a person")
         if p["replies_24h"]:
-            bits.append(f"{p['replies_24h']} replies in the last day")
+            bits.append(_count(p["replies_24h"], "reply", "replies") + " in the last day")
         if p["texts_sent_today"]:
-            bits.append(f"{p['texts_sent_today']} texts out today")
+            bits.append(_count(p["texts_sent_today"], "text", "texts") + " out today")
         if p["booked_next_7d"]:
-            bits.append(f"{p['booked_next_7d']} visits booked this week")
+            bits.append(_count(p["booked_next_7d"], "visit", "visits") + " booked this week")
         lines.append(f"{p['program']}: " + ", ".join(bits) + ".")
-    greeting = "Good " + ("morning" if datetime.now(CENTRAL).hour < 12 else
-                          "afternoon" if datetime.now(CENTRAL).hour < 17 else "evening") + ", sir."
+    hour = datetime.now(CENTRAL).hour
+    part = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
+    greeting = f"Good {part}, {owner_name}." if owner_name else f"Good {part}."
     if not lines:
         body = "All programs are quiet right now."
     else:

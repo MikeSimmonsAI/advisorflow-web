@@ -108,3 +108,175 @@ def test_ask_uses_tools_and_answers(client, db_session, sample_org, sample_advis
     assert r.json() == {"reply": "You have 1 hot reply, sir.", "tools_used": ["business_snapshot"]}
     assert fake.calls[0]["model"] == "gpt-4o"
     assert fake.calls[0]["messages"][0]["role"] == "system"
+
+
+# ── who gets in: God Mode or the owner's platform login, nobody else ─────────
+
+def test_platform_owner_login_gets_in(client, db_session, sample_org):
+    _, h = _headers(db_session, role="org_admin", org_id=sample_org.id, email="platform@evosyspro.live")
+    r = client.get("/jarvis/access", headers=h)
+    assert r.status_code == 200 and r.json()["allowed"] is True
+    assert client.get("/jarvis/brief", headers=h).status_code == 200
+    assert client.get("/auth/my-contexts", headers=h).json().get("jarvis") is True
+
+
+def test_other_admins_are_refused_everywhere(client, db_session, sample_org):
+    for i, role in enumerate(("org_admin", "super_admin", "advisor")):
+        _, h = _headers(db_session, role=role, org_id=sample_org.id, email=f"someone{i}@x.test")
+        assert client.get("/jarvis/access", headers=h).status_code == 403
+        assert client.get("/jarvis/brief", headers=h).status_code == 403
+        assert client.post("/jarvis/ask", json={"message": "hi"}, headers=h).status_code == 403
+        assert client.post("/jarvis/avatar/session", headers=h).status_code == 403
+        assert client.get("/auth/my-contexts", headers=h).json().get("jarvis") is False
+
+
+def test_platform_email_with_wrong_role_is_refused(client, db_session, sample_org):
+    _, h = _headers(db_session, role="advisor", org_id=sample_org.id, email="platform@evosyspro.live")
+    assert client.get("/jarvis/access", headers=h).status_code == 403
+
+
+def test_no_login_is_refused(client):
+    for path in ("/jarvis/access", "/jarvis/brief"):
+        assert client.get(path).status_code == 401
+    assert client.post("/jarvis/avatar/session").status_code == 401
+
+
+# ── Anthony (LiveAvatar): key stays server-side, off unless switched on ──────
+
+from app.services import jarvis_avatar as A  # noqa: E402
+
+_ENV = ("LIVEAVATAR_ENABLED", "LIVEAVATAR_API_KEY", "LIVEAVATAR_AVATAR_ID",
+        "LIVEAVATAR_VOICE_ID", "LIVEAVATAR_SANDBOX", "LIVEAVATAR_MAX_SECONDS")
+
+
+def _clean_env(monkeypatch):
+    for k in _ENV:
+        monkeypatch.delenv(k, raising=False)
+    A._last_mint.clear()
+
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status_code, self._body, self.text = status, body, json.dumps(body)
+
+    def json(self):
+        return self._body
+
+
+class _Http:
+    def __init__(self, resp):
+        self.resp, self.calls = resp, []
+
+    def post(self, url, **kw):
+        self.calls.append((url, kw))
+        return self.resp
+
+
+def test_avatar_off_by_default(client, db_session, monkeypatch):
+    _clean_env(monkeypatch)
+    _, h = _headers(db_session)
+    st = client.get("/jarvis/access", headers=h).json()["avatar"]
+    assert st["available"] is False and "LIVEAVATAR_ENABLED" in st["missing"]
+    assert "device's voice" in st["reason"]
+    r = client.post("/jarvis/avatar/session", headers=h)
+    assert r.status_code == 503
+
+
+def test_avatar_needs_key_and_avatar(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("LIVEAVATAR_ENABLED", "1")
+    assert A.status()["missing"] == ["LIVEAVATAR_API_KEY", "LIVEAVATAR_AVATAR_ID"]
+    monkeypatch.setenv("LIVEAVATAR_API_KEY", "k")
+    assert A.status()["missing"] == ["LIVEAVATAR_AVATAR_ID"]
+    monkeypatch.setenv("LIVEAVATAR_SANDBOX", "1")
+    assert A.status()["available"] is True
+
+
+def test_avatar_session_returns_only_the_short_lived_token(monkeypatch):
+    _clean_env(monkeypatch)
+    monkeypatch.setenv("LIVEAVATAR_ENABLED", "1")
+    monkeypatch.setenv("LIVEAVATAR_API_KEY", "secret-key")
+    monkeypatch.setenv("LIVEAVATAR_AVATAR_ID", "11111111-1111-1111-1111-111111111111")
+    http = _Http(_Resp(200, {"code": 100, "data": {"session_id": "sid", "session_token": "tok"}}))
+    out = A.mint_session("u1", http=http)
+    assert out == {"session_token": "tok", "sandbox": False, "max_seconds": 600}
+    assert "secret-key" not in json.dumps(out) and "1111" not in json.dumps(out)
+    url, kw = http.calls[0]
+    assert url == "https://api.liveavatar.com/v1/sessions/token"
+    assert kw["headers"]["X-API-KEY"] == "secret-key"
+    assert kw["json"]["mode"] == "FULL" and kw["json"]["is_sandbox"] is False
+    assert kw["json"]["avatar_id"] == "11111111-1111-1111-1111-111111111111"
+    # A second start right away is refused (credits are billed per minute).
+    try:
+        A.mint_session("u1", http=http)
+        raise AssertionError("expected throttle")
+    except A.AvatarUnavailable as exc:
+        assert exc.status == 429
+
+
+def test_avatar_sandbox_uses_liveavatars_test_avatar(monkeypatch):
+    _clean_env(monkeypatch)
+    for k, v in (("LIVEAVATAR_ENABLED", "1"), ("LIVEAVATAR_API_KEY", "k"), ("LIVEAVATAR_SANDBOX", "1")):
+        monkeypatch.setenv(k, v)
+    http = _Http(_Resp(200, {"data": {"session_token": "t"}}))
+    assert A.mint_session("u2", http=http)["sandbox"] is True
+    assert http.calls[0][1]["json"]["avatar_id"] == A.SANDBOX_AVATAR_ID
+    assert http.calls[0][1]["json"]["is_sandbox"] is True
+
+
+def test_avatar_refusal_is_reported_not_leaked(monkeypatch):
+    _clean_env(monkeypatch)
+    for k, v in (("LIVEAVATAR_ENABLED", "1"), ("LIVEAVATAR_API_KEY", "k"), ("LIVEAVATAR_SANDBOX", "1")):
+        monkeypatch.setenv(k, v)
+    try:
+        A.mint_session("u3", http=_Http(_Resp(401, {"detail": "bad key"})))
+        raise AssertionError("expected failure")
+    except A.AvatarUnavailable as exc:
+        assert exc.status == 502 and "401" in str(exc)
+
+
+# ── Miles (formerly J.A.R.V.I.S.) ─────────────────────────────────────────────
+
+def test_miles_personality_and_name():
+    p = J.system_prompt("Mike")
+    assert p.startswith("You are Miles (Mike's Intelligent Life and Executive Support)")
+    assert "warm, familiar" in p and "Call him Mike, not sir" in p
+    assert "Never claim to remember earlier conversations" in p      # grounded, not made up
+    assert "British" not in p
+
+
+def test_brief_greets_mike_by_name(client, db_session, sample_org, sample_advisor):
+    _world(db_session, sample_org, sample_advisor)
+    _, h = _headers(db_session)
+    text = client.get("/jarvis/brief", headers=h).json()["text"]
+    assert ", Mike." in text and "sir" not in text
+
+
+def test_avatar_session_locks_liveavatars_own_listening(monkeypatch):
+    _clean_env(monkeypatch)
+    for k, v in (("LIVEAVATAR_ENABLED", "1"), ("LIVEAVATAR_API_KEY", "k"), ("LIVEAVATAR_SANDBOX", "1")):
+        monkeypatch.setenv(k, v)
+    http = _Http(_Resp(200, {"data": {"session_token": "t"}}))
+    A.mint_session("u4", http=http)
+    assert http.calls[0][1]["json"]["interactivity_type"] == "PUSH_TO_TALK"
+
+
+def test_mikes_other_logins_are_excluded(client, db_session, sample_org):
+    """Production roles (checked Dec 15 2026): simmonsmj242@ is super_admin and the
+    Restland work login is org_admin - neither is the platform owner login."""
+    for email, role in (("simmonsmj242@gmail.com", "super_admin"),
+                        ("michael.simmons@nsmg.com", "org_admin"),
+                        ("wholesale@evosyspro.live", "org_admin")):
+        _, h = _headers(db_session, role=role, org_id=sample_org.id, email=email)
+        for method, path in (("get", "/jarvis/access"), ("get", "/jarvis/brief"),
+                             ("post", "/jarvis/ask"), ("post", "/jarvis/avatar/session")):
+            kw = {"json": {"message": "hi"}} if path == "/jarvis/ask" else {}
+            assert getattr(client, method)(path, headers=h, **kw).status_code == 403, (email, path)
+        assert client.get("/auth/my-contexts", headers=h).json().get("jarvis") is False, email
+
+
+def test_inactive_platform_login_is_refused(client, db_session, sample_org):
+    u, h = _headers(db_session, role="org_admin", org_id=sample_org.id, email="platform@evosyspro.live")
+    u.is_active = False
+    db_session.commit()
+    assert client.get("/jarvis/access", headers=h).status_code in (401, 403)

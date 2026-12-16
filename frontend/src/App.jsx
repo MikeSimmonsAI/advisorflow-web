@@ -2066,8 +2066,10 @@ export default function App() {
         <Route path="/executive/workspace" element={<ExecutiveRoute><ExecutiveSuite><ExecutiveWorkspace /></ExecutiveSuite></ExecutiveRoute>} />
         <Route path="/executive/workspace/:itemId" element={<ExecutiveRoute><ExecutiveSuite><ExecutiveWorkspaceItem /></ExecutiveSuite></ExecutiveRoute>} />
         {/* ── God Mode routes ── */}
-        {/* J.A.R.V.I.S. - owner-only voice assistant, full screen so it works on the phone too */}
-        <Route path="/jarvis" element={<GodRoute><Jarvis /></GodRoute>} />
+        {/* J.A.R.V.I.S. - owner-only voice assistant, full screen so it works on the phone too.
+            Who gets in is the SERVER's answer (/jarvis/access: God Mode or the owner's
+            platform login); anyone else sees not-found and every /jarvis call is refused. */}
+        <Route path="/jarvis" element={<ProtectedRoute bare><Jarvis /></ProtectedRoute>} />
         <Route path="/god" element={<GodRoute><GodModeLayout><GodCommandCenter /></GodModeLayout></GodRoute>} />
         <Route path="/god/organizations" element={<GodRoute><GodModeLayout><GodOrganizations /></GodModeLayout></GodRoute>} />
         <Route path="/god/entitlements" element={<GodRoute><GodModeLayout><FeatureEntitlements /></GodModeLayout></GodRoute>} />

@@ -307,6 +307,9 @@ def my_contexts(request: Request,
                                                host_slug=_brand_domain_slug(request))
     from app.services.project_checklist import can_manage
     ctx["project_checklist"] = can_manage(current_user)
+    # J.A.R.V.I.S. menu entry: the same rule the /jarvis endpoints enforce.
+    from app.services.jarvis_service import can_use as _jarvis_can_use
+    ctx["jarvis"] = _jarvis_can_use(current_user)
     # TEAM PRICING DEAL BUILDERS — two booleans from the same checks the
     # /deal-builder routes enforce, so the launcher can count them as
     # destinations (and not auto-skip Program Access) without a second call.
