@@ -77,6 +77,8 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   const [anthonyNote, setAnthonyNote] = useState(avatarInfo?.available ? '' : (avatarInfo?.reason || 'Anthony is not set up yet.'))
   const recRef = useRef(null)
   const alwaysRef = useRef(false)
+  const mountedRef = useRef(false)
+  const restartRef = useRef(null)
   const busyRef = useRef(false)
   const awaitingRef = useRef(false)              // said just "Miles" - next phrase is the command
   const logRef = useRef([])
@@ -88,7 +90,6 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   const speakDoneRef = useRef(null)              // resolves the current Anthony utterance
 
   useEffect(() => { logRef.current = log; endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [log, interim])
-  useEffect(() => { alwaysRef.current = always }, [always])
   useEffect(() => { mutedRef.current = muted }, [muted])
 
   // ── Anthony (LiveAvatar) ──────────────────────────────────────────────────
@@ -103,12 +104,17 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   }, [])
 
   useEffect(() => {
+    mountedRef.current = true
     if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = () => {}
     const end = () => stopAnthony(true)          // never leave a billed avatar session running
     window.addEventListener('pagehide', end)
     return () => {
       window.removeEventListener('pagehide', end)
-      try { recRef.current?.abort() } catch { /* already stopped */ }
+      mountedRef.current = false
+      clearTimeout(restartRef.current)
+      const recognizer = recRef.current
+      recRef.current = null
+      try { recognizer?.abort() } catch { /* already stopped */ }
       window.speechSynthesis?.cancel()
       end()
     }
@@ -176,13 +182,18 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
 
   // ── listening ─────────────────────────────────────────────────────────────
   const startListening = useCallback(() => {
+    if (!mountedRef.current || busyRef.current || recRef.current) return
+    clearTimeout(restartRef.current)
     if (!SR) { setError('Voice input is not available in this browser. Type below instead.'); return }
-    try { recRef.current?.abort() } catch { /* not running */ }
     const r = new SR()
     r.lang = 'en-US'
     r.interimResults = true
     r.continuous = alwaysRef.current
+    r.onstart = () => {
+      if (recRef.current === r) setState('listening')
+    }
     r.onresult = (e) => {
+      if (recRef.current !== r) return
       let fin = '', mid = ''
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript
@@ -191,25 +202,50 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
       setInterim(mid)
       if (fin.trim()) handleRef.current?.(fin.trim())
     }
+    const fail = (message) => {
+      recRef.current = null
+      alwaysRef.current = false
+      awaitingRef.current = false
+      setAlways(false)
+      setState('idle')
+      setError(message)
+    }
     r.onerror = (e) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        setError('Microphone permission is blocked. Allow the mic for this site, then try again.')
-        setAlways(false); alwaysRef.current = false
-      }
+      if (recRef.current !== r || e.error === 'no-speech' || e.error === 'aborted') return
+      const permission = e.error === 'not-allowed' || e.error === 'service-not-allowed'
+      fail(permission
+        ? 'Microphone permission is blocked. Allow the mic for this site, then try again.'
+        : 'Voice recognition stopped (' + e.error + '). Try again or type your question.')
     }
     r.onend = () => {
+      if (recRef.current !== r) return
+      recRef.current = null
       setInterim('')
-      if (alwaysRef.current && !busyRef.current) {
-        setTimeout(() => { if (alwaysRef.current && !busyRef.current) startListening() }, 250)
-      } else if (!busyRef.current) setState('idle')
+      if (busyRef.current) return
+      setState('idle')
+      if (alwaysRef.current) {
+        restartRef.current = setTimeout(() => {
+          if (alwaysRef.current) startListening()
+        }, 250)
+      }
     }
     recRef.current = r
     setError('')
-    setState('listening')
-    try { r.start() } catch { /* already started */ }
+    try {
+      r.start()
+    } catch {
+      fail('Voice recognition could not start. Try again or type your question.')
+    }
   }, [])
 
-  const stopListening = () => { try { recRef.current?.abort() } catch { /* not running */ } }
+  const stopListening = () => {
+    clearTimeout(restartRef.current)
+    const recognizer = recRef.current
+    recRef.current = null
+    setInterim('')
+    try { recognizer?.abort() } catch { /* already stopped */ }
+  }
+
 
   const send = useCallback(async (message) => {
     const msg = (message || '').trim()
@@ -242,7 +278,11 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
     awaitingRef.current = true
     busyRef.current = true
     stopListening()
-    speak("Yeah, I'm here.").then(() => { busyRef.current = false; startListening() })
+    speak("Yeah, I'm here.").then(() => {
+      busyRef.current = false
+      setState('idle')
+      if (alwaysRef.current) startListening()
+    })
   }
   handleRef.current = handleHeard
 
@@ -278,7 +318,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
 
   const talk = () => {
     if (state === 'speaking') { hush(); return }
-    if (state === 'listening' && !always) { stopListening(); return }
+    if (state === 'listening' && !always) { stopListening(); setState('idle'); return }
     if (state === 'idle') startListening()
   }
 
@@ -307,7 +347,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
       <div className="jv-status" role="status" aria-live="polite">
         <span className={`jv-pill jv-pill-${state}`}><i />{statusText}</span>
         <span className="jv-pill">{voiceText}</span>
-        <span className={`jv-pill ${always ? 'jv-pill-on' : ''}`}>{always ? `Listening for “${WAKE_WORD}”` : 'Mic off until you tap'}</span>
+        <span className={`jv-pill ${always ? 'jv-pill-on' : ''}`}>{always ? (state === 'listening' ? `Listening for “${WAKE_WORD}”` : 'Wake mode on · mic paused') : 'Mic off until you tap'}</span>
         <span className="jv-pill jv-pill-quiet">Live data · read-only</span>
       </div>
 
@@ -353,7 +393,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
           <div className="jv-log">
             {log.length === 0 && (
               <div className="jv-hint">
-                <p>Hey Mike. Ask me about any program, or just talk. I'll answer out loud.</p>
+                <p>Hey Mike. Ask about recent replies, booked appointments, or a family in EvoSys. I can talk through other topics, too.</p>
                 <div className="jv-sugg">
                   {SUGGESTIONS.map(q => (
                     <button key={q} className="jv-chip" onClick={() => ask(q)} disabled={state === 'thinking'}>{q}</button>
