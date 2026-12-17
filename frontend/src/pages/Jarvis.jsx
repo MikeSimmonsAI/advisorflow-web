@@ -13,7 +13,7 @@
  * for "Miles, …" (milesWake.js). The typing box and Brief me always work.
  *
  * ANTHONY (optional LiveAvatar face). When the server has him switched on, the
- * owner taps "Start Anthony"; the server hands back a short-lived session token
+ * owner taps "Start Miles video"; the server hands back a short-lived session token
  * (the API key never reaches the browser) and the LiveAvatar Web SDK shows his
  * video. Answers then go to Anthony with repeat() — he says Miles's words
  * verbatim. His own microphone and AI are never turned on (voiceChat.autoStart
@@ -74,7 +74,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
   const [error, setError] = useState(offline ? "I can't reach the EvoSys server right now. Check your connection and reload." : '')
   // Anthony: off | starting | live | failed | unavailable
   const [anthony, setAnthony] = useState(avatarInfo?.available ? 'off' : 'unavailable')
-  const [anthonyNote, setAnthonyNote] = useState(avatarInfo?.available ? '' : (avatarInfo?.reason || 'Anthony is not set up yet.'))
+  const [anthonyNote, setAnthonyNote] = useState(avatarInfo?.available ? '' : (avatarInfo?.reason || 'Miles video is not set up yet.'))
   const recRef = useRef(null)
   const alwaysRef = useRef(false)
   const mountedRef = useRef(false)
@@ -137,7 +137,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
         if (sessionRef.current !== session) return
         sessionRef.current = null
         finishAnthonyUtterance()
-        setAnthony('failed'); setAnthonyNote('Anthony disconnected. Using the device voice.')
+        setAnthony('failed'); setAnthonyNote('Miles video disconnected. Using the device voice.')
       })
       session.on(sdk.AgentEventsEnum.AVATAR_SPEAK_ENDED, finishAnthonyUtterance)
       await session.start()
@@ -329,7 +329,7 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
     speaking: 'Tap to stop',
   }[state]
   const statusText = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' }[state]
-  const voiceText = muted ? 'Voice off' : anthony === 'live' ? 'Anthony speaking' : 'Device voice'
+  const voiceText = muted ? 'Voice off' : anthony === 'live' ? 'Miles video voice' : 'Device voice'
   const anthonyText = { live: 'Live', starting: 'Connecting…', unavailable: 'Not set up', failed: 'Offline', off: 'Standing by' }[anthony]
 
   return (
@@ -352,21 +352,21 @@ export function JarvisScreen({ avatarInfo, offline = false }) {
       </div>
 
       <main className="jv-main">
-        <section className="jv-stage" aria-label="Anthony">
+        <section className="jv-stage" aria-label="Miles video avatar">
           <div className={`jv-screen jv-anthony-${anthony}`}>
-            <video ref={videoRef} className="jv-video" autoPlay playsInline aria-label="Anthony" />
+            <video ref={videoRef} className="jv-video" autoPlay playsInline aria-label="Miles video avatar" />
             {anthony !== 'live' && (
               <div className="jv-face" aria-hidden="true">
                 <span className="jv-ring r1" /><span className="jv-ring r2" /><span className="jv-ring r3" />
                 <span className="jv-core" />
               </div>
             )}
-            <div className="jv-nameplate"><b>Anthony</b><span>{anthonyText}</span></div>
+            <div className="jv-nameplate"><b>Miles</b><span>{anthonyText}</span></div>
             <div className="jv-anthony-ctl">
               {(anthony === 'off' || anthony === 'failed') && avatarInfo?.available && (
-                <button className="jv-chip" onClick={startAnthony}>Start Anthony</button>
+                <button className="jv-chip" onClick={startAnthony}>Start Miles video</button>
               )}
-              {anthony === 'live' && <button className="jv-chip" onClick={() => stopAnthony(false)}>End Anthony</button>}
+              {anthony === 'live' && <button className="jv-chip" onClick={() => stopAnthony(false)}>End Miles video</button>}
             </div>
           </div>
           {anthonyNote && <p className="jv-note">{anthonyNote}</p>}
