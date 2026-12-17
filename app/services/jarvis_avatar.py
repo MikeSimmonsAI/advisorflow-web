@@ -1,9 +1,9 @@
-"""Anthony - the LiveAvatar face for Miles (formerly J.A.R.V.I.S.; optional, owner-only).
+"""The LiveAvatar face for Miles (formerly J.A.R.V.I.S.; optional, owner-only).
 
 HOW IT FITS. Miles's brain stays ours: the browser hears the owner
 (device speech recognition), /jarvis/ask answers from live EvoSys data, and the
 answer is spoken. When an avatar session is up, the browser hands that answer
-to Anthony with the LiveAvatar Web SDK's `repeat()` (the `avatar.speak_text`
+to the avatar with the LiveAvatar Web SDK's `repeat()` (the `avatar.speak_text`
 command: the avatar says the text verbatim). The avatar's own microphone and
 LLM are never used - the SDK is started with voice chat off, and the session
 is created in PUSH_TO_TALK mode as a second lock (LiveAvatar only listens while
@@ -15,9 +15,9 @@ POST https://api.liveavatar.com/v1/sessions/token. The SDK starts and stops the
 session with that token. LIVEAVATAR_API_KEY never leaves this server.
 
 SETTINGS (Render environment, main server):
-    LIVEAVATAR_ENABLED      "1" to turn Anthony on. Anything else = off (rollback).
+    LIVEAVATAR_ENABLED      "1" to turn the avatar on. Anything else = off (rollback).
     LIVEAVATAR_API_KEY      LiveAvatar API key (secret).
-    LIVEAVATAR_AVATAR_ID    Anthony's avatar id (uuid) from the LiveAvatar dashboard.
+    LIVEAVATAR_AVATAR_ID    The configured avatar id (uuid) from the LiveAvatar dashboard.
     LIVEAVATAR_VOICE_ID     optional voice id; the avatar's default voice otherwise.
     LIVEAVATAR_SANDBOX      "1" = free 1-minute test sessions (LiveAvatar only
                             allows its sample avatar "Wayne" in sandbox).
@@ -25,7 +25,7 @@ SETTINGS (Render environment, main server):
 
 COST. FULL-mode sessions bill LiveAvatar credits per minute while connected;
 sandbox sessions are free. The page ends the session when the owner leaves it
-or turns Anthony off, and this server refuses a new session more often than
+or ends the avatar session, and this server refuses a new session more often than
 once every MIN_GAP_SECONDS per owner.
 """
 
@@ -52,7 +52,7 @@ _lock = threading.Lock()
 
 
 class AvatarUnavailable(Exception):
-    """Anthony can't start; the page keeps using the device voice."""
+    """The avatar can't start; the page keeps using the device voice."""
 
     def __init__(self, message: str, status: int = 503):
         super().__init__(message)
@@ -80,9 +80,9 @@ def status() -> Dict[str, Any]:
     missing = [n for n, ok in (("LIVEAVATAR_ENABLED", enabled), ("LIVEAVATAR_API_KEY", has_key),
                                 ("LIVEAVATAR_AVATAR_ID", has_avatar)) if not ok]
     if not enabled:
-        why = "Anthony is off for now. Miles is using your device's voice."
+        why = "Miles video is off for now. Miles is using your device's voice."
     elif missing:
-        why = "Anthony isn't fully set up yet. Miles is using your device's voice."
+        why = "Miles video isn't fully set up yet. Miles is using your device's voice."
     else:
         why = None
     # `missing` names settings only - never a value.
@@ -95,7 +95,7 @@ def _throttle(user_id: str) -> None:
     with _lock:
         last = _last_mint.get(user_id)
         if last is not None and now - last < MIN_GAP_SECONDS:
-            raise AvatarUnavailable("Anthony was just started. Try again in a few seconds.", status=429)
+            raise AvatarUnavailable("The video session was just started. Try again in a few seconds.", status=429)
         _last_mint[user_id] = now
 
 
