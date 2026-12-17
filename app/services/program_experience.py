@@ -370,6 +370,13 @@ def enforce(db: Session, user, request: Request) -> None:
     # This platform checklist has its own named-account authorization.
     if path == "/god/launch-board/checklist" or path.startswith("/god/launch-board/checklist/"):
         return
+    # Miles (the owner's assistant, /jarvis/*) has the same kind of named-account
+    # authorization: every /jarvis route requires jarvis_service.can_use (God Mode,
+    # or the platform@ login as org admin). Without this, the owner's regular
+    # login - homed in the Wholesale host with the named Wholesale seat - was
+    # refused here with "This workspace runs Wholesale" before that check ran.
+    if path == "/jarvis" or path.startswith("/jarvis/"):
+        return
     # The sales Back Office is its own destination on the launcher, not a
     # general platform screen: a Wholesale-seat login that is also a member of
     # the brand sales team works it (wholesale@, owner decision 2026-10-21).
